@@ -8,7 +8,7 @@
     <!-- Android 8 - 11 -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <!-- map tiles (OpenTopoMap) for the route planner -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -39,6 +39,11 @@
             android:name=".RoutesActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".FlightActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout" />
         <activity
             android:name=".ProfilesActivity"
             android:exported="false"

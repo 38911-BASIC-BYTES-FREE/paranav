@@ -3,7 +3,7 @@
 name: Android APK
 on:
   push:
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'lib/navcore/**', '.github/workflows/android.yml']
   workflow_dispatch:
 jobs:
   build:
@@ -18,7 +18,7 @@ jobs:
         with:
           # the default 'tools platform-tools' fails: the legacy 'tools' package no longer exists in the SDK
           # repository (sdkmanager: "Failed to find package 'tools'", exit code 1)
-          packages: 'platform-tools'
+          packages: 'platform-tools ndk;26.3.11579264 cmake;3.22.1'
       - name: Build APK
         working-directory: android
         run: |

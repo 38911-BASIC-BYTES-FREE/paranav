@@ -9,6 +9,7 @@ A simple app (Java, no extra libraries, Android 8.0+) that connects to ParaNav o
 * waypoints and route – SeeYou `.cup` files,
 * gear profiles (wing, take-off mass, engine) – edited on the phone and sent as `profiles.ini`, choosing the active profile,
 * and it lists / deletes the files stored on the device,
+* **flight computer on the phone (trial)** – ParaNav screens with the phone GPS, for e-paper phones (e.g. Bigme HiBreak Pro): the same C++ core (`lib/navcore`) as the firmware, built with the NDK. Copy the SD card content to `Android/data/pl.paranav.uploader/files/`; volume keys = next / previous screen. No menu, flight log or barometer yet,
 * **plans routes on a map** (OpenTopoMap, no external libraries) with the airspace and waypoints shown, and keeps them on the phone ("My routes": edit, send, duplicate, rename, export/import `.cup`).
 
 The map needs internet access for tiles that are not in the phone's cache yet.
