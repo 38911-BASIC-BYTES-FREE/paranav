@@ -10,5 +10,6 @@ add_library(paranavphone SHARED platform.cpp ${REPO}/src/main.cpp ${NAVCORE_SRC}
 # shim/ first: Arduino.h, SD.h, Preferences.h ... for the phone
 target_include_directories(paranavphone PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shim ${REPO}/src ${NAVCORE})
 target_compile_definitions(paranavphone PRIVATE PARANAV_PHONE=1)
-target_compile_options(paranavphone PRIVATE -O2 -fexceptions -frtti -Wno-unused-parameter)
+# TR() strings are used as printf formats in the firmware (as on the device)
+target_compile_options(paranavphone PRIVATE -O2 -fexceptions -frtti -Wno-unused-parameter -Wno-format-security -Wno-error=format-security)
 target_link_libraries(paranavphone log)
