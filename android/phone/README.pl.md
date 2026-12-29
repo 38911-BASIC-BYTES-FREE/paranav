@@ -10,11 +10,11 @@ tylko sprzęt.
   poprzedni ekran; w menu przesunięcie w prawo = wstecz, w górę / w dół = strony; szczypanie = zoom
   mapy TOPO, mapy i zapisanego lotu; przeciąganie = przesuwanie mapy zapisanego lotu; przytrzymanie
   palca = menu.
-* **Przyciski telefonu** – cztery funkcje, przypisanie w **Menu → Telefon → Przyciski telefonu**
-  (naciśnij funkcję, potem przycisk):
-  **DALEJ** (następny ekran / pozycja, przytrzymaj = WYBIERZ), **WYBIERZ** (menu, wybór, zapis),
-  **WSTECZ** (poprzedni ekran / pozycja, przytrzymaj = CEL), **CEL** (do startu, wyjście).
-  Domyślnie: głośność w górę = DALEJ, w dół = WSTECZ. Wszystkie podpowiedzi na ekranach używają tych nazw.
+* **Przyciski telefonu** – każdy robi jedną rzecz (bez przytrzymywania); domyślnie na Bigme HiBreak
+  Pro trzymanym poziomo: prawy górny (vol dn) **DALEJ** – następny ekran / pozycja, prawy dolny (F1)
+  **WYBIERZ** – menu, wybór, zapis, lewy górny (vol up) **WSTECZ** – poprzedni ekran / pozycja,
+  lewy dolny (F9) **CEL** – do startu, wyjście. Inne przypisanie: **Menu → Telefon → Przyciski
+  telefonu** (dotknij funkcji, naciśnij przycisk). Wszystkie podpowiedzi na ekranach używają tych nazw.
 * **Menu → Telefon:** planowanie i edycja tras na mapie, strefy (OpenAir), aktywacje na dziś, punkty,
   profile sprzętu – te same ekrany co w aplikacji do zarządzania urządzeniem, ale pliki trafiają od razu
   do programu w telefonie (sprawdzenie, wczytanie, aktywna trasa).

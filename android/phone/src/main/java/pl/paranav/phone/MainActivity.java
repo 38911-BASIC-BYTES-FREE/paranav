@@ -35,12 +35,10 @@ import pl.paranav.uploader.PhoneLocal;
  * ParaNav Phone: the ParaNav screens on the whole screen (landscape), the same program as on the
  * LilyGO. Touch: tap, swipe left / right = next / previous screen (in the menu: right = back, up /
  * down = pages), pinch = zoom of the maps and of a saved flight, drag = move a saved flight's map,
- * long press = menu. Phone buttons: learned in Menu > Phone > Phone buttons (DALEJ, WYBIERZ, WSTECZ,
- * CEL; default volume up / down = DALEJ / WSTECZ).
+ * long press = menu. Phone buttons: one function each, learned in Menu > Phone > Phone buttons
+ * (defaults: vol dn DALEJ, F1 WYBIERZ, vol up WSTECZ, F9 CEL).
  */
 public class MainActivity extends Activity implements LocationListener {
-    private static final int LONG_MS = 700;  // src/config.h LONG_PRESS_MS
-
     private ImageView view;
     private Bitmap bmp;
     private ByteBuffer buf;
@@ -59,7 +57,8 @@ public class MainActivity extends Activity implements LocationListener {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        hideBars();
+        if (android.os.Build.VERSION.SDK_INT >= 28)  // use the whole screen, also next to a camera cut-out
+            getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
 
         // the app's own folder = the "SD card" (created here, before the program starts)
         File dir = getExternalFilesDir(null);
@@ -77,6 +76,7 @@ public class MainActivity extends Activity implements LocationListener {
         view.setScaleType(ImageView.ScaleType.FIT_CENTER);
         root.addView(view, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
+        hideBars();
         setupTouch();
 
         Core.start();
@@ -99,9 +99,20 @@ public class MainActivity extends Activity implements LocationListener {
                     .setPositiveButton("OK", null).show();
     }
 
+    // status and navigation bars hidden right away; a swipe from the edge shows them over the picture for a moment
     private void hideBars() {
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        android.view.Window w = getWindow();
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+            android.view.WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                c.hide(android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars());
+                c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
     }
 
     @Override
@@ -113,6 +124,7 @@ public class MainActivity extends Activity implements LocationListener {
     @Override
     protected void onResume() {
         super.onResume();
+        hideBars();
         PhoneLocal.setup(new File(Core.dataDir()), Core.lang() == 0);  // language may have changed in the menu
     }
 
@@ -235,48 +247,16 @@ public class MainActivity extends Activity implements LocationListener {
         });
     }
 
-    // ---- phone buttons: DALEJ / WSTECZ short + hold, WYBIERZ, CEL
-    private final class Press {
-        final int shortEv, longEv;
-        boolean down, longSent;
-        final Runnable fireLong = () -> {
-            if (down) {
-                longSent = true;
-                Core.key(Press.this.longEv);
-            }
-        };
-
-        Press(int s, int l) {
-            shortEv = s;
-            longEv = l;
-        }
-
-        void press() {
-            if (down) return;
-            down = true;
-            longSent = false;
-            h.postDelayed(fireLong, LONG_MS);
-        }
-
-        void release() {
-            if (!down) return;
-            down = false;
-            h.removeCallbacks(fireLong);
-            if (!longSent) Core.key(shortEv);
-        }
-    }
-
-    private final Press nextP = new Press(Core.KEY_SHORT, Core.KEY_LONG), backP = new Press(Core.BOOT_SHORT, Core.BOOT_LONG);
-
+    // ---- phone buttons: one function per press (DALEJ, WYBIERZ, WSTECZ, CEL)
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
         int f = Keys.function(this, code);
         if (f == Keys.NONE) return super.onKeyDown(code, e);
-        if (e.getRepeatCount() > 0) return true;
+        if (e.getRepeatCount() > 0) return true;  // held: no repeats
         switch (f) {
-            case Keys.NEXT: nextP.press(); break;
-            case Keys.BACK: backP.press(); break;
+            case Keys.NEXT: Core.key(Core.KEY_SHORT); break;
             case Keys.SELECT: Core.key(Core.KEY_LONG); break;
+            case Keys.BACK: Core.key(Core.BOOT_SHORT); break;
             case Keys.TARGET: Core.key(Core.BOOT_LONG); break;
             default: break;
         }
@@ -285,11 +265,7 @@ public class MainActivity extends Activity implements LocationListener {
 
     @Override
     public boolean onKeyUp(int code, KeyEvent e) {
-        int f = Keys.function(this, code);
-        if (f == Keys.NONE) return super.onKeyUp(code, e);
-        if (f == Keys.NEXT) nextP.release();
-        if (f == Keys.BACK) backP.release();
-        return true;
+        return Keys.function(this, code) != Keys.NONE || super.onKeyUp(code, e);
     }
 
     @Override

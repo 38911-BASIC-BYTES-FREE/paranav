@@ -46,7 +46,8 @@ public class KeysActivity extends Activity {
         root.addView(prompt);
         Button reset = new Button(this);
         reset.setAllCaps(false);
-        reset.setText(pl ? "Przywróć domyślne (głośność: DALEJ / WSTECZ)" : "Defaults (volume: NEXT / BACK)");
+        reset.setText(pl ? "Przywróć domyślne (vol dn DALEJ, F1 WYBIERZ, vol up WSTECZ, F9 CEL)"
+                : "Defaults (vol dn NEXT, F1 SELECT, vol up BACK, F9 TARGET)");
         reset.setOnClickListener(v -> {
             Keys.reset(this);
             learning = Keys.NONE;
