@@ -163,6 +163,7 @@ Bez odpowiedzi lot trwa dalej. Jeśli bezruch trwa nadal, lot kończy się sam *
 * **mapa ze śladem** na mapie podkładowej z karty (białe tło tam, gdzie mapy nie ma); ślad to podwójna linia z pustym środkiem i strzałkami kierunku lotu (drogi są pełne, czarne); strzałki znikają, gdy ślad zajmuje na ekranie mniej niż ok. 200 px – po mocnym oddaleniu krótki lot nie jest nimi zasłonięty, kropka – start, kwadrat – lądowanie. Każda zmiana widoku mapy robi pełne odświeżenie e-papieru (bez „cieni” poprzedniego widoku).
 * **zakres przybliżenia** wynika z map na karcie pod lotem: od najbardziej szczegółowego poziomu do jednego poziomu poniżej najmniejszego – ten jest rysowany z kafelków o poziom wyżej, zmniejszonych o połowę (np. z9 z z10: ok. 120 km szerokości okna, dla przelotów); na końcu zakresu przycisk jest blady. Lot, który nie mieści się nawet wtedy, **CAŁY** pokazuje bez mapy (napis „mapa niedostępna w tej skali”). Lot bez żadnej mapy pod spodem – dowolne przybliżenie (z5–z14) na białym tle. **+ / –** (albo KLAWISZ / BOOT krótko) – przybliż / oddal, **CAŁY** – cały lot, **dotyk mapy** przesuwa ten punkt na środek,
 * **profil wysokości** na dole (kreskowanie – teren, jeśli są pliki `.hgt`). **Dotyk profilu** zaznacza chwilę lotu: kółko na mapie, a pod profilem godzina, wysokość, wysokość nad terenem, vario i prędkość,
+* **zakładka ANALIZA** (nad danymi lotu): średni wiatr (z kółek i lotu w różnych kierunkach), prędkość powietrzna z zamkniętymi i otwartymi trymerami, czas wznoszenia, lotu poziomego i szybowania (prędkość i opadanie bez silnika) oraz paliwo z odczytu po locie,
 * **USUŃ** (albo przytrzymaj BOOT) – po potwierdzeniu znikają pliki IGC i GPX; **ZAMKNIJ** (albo przytrzymaj KLAWISZ) – powrót.
 
 Wysokość pochodzi z barometru wyrównanego do wysokości GPS (zapis IGC trzyma wysokość ciśnieniową QNE), bez barometru – z GPS. **Fizycznie niemożliwe skoki** – ponad 30 m/s w pionie albo 300 km/h w poziomie (uszkodzone zapisy, błędy GPS, także w plikach z innych urządzeń) – są pomijane: zostaje ostatnia dobra wartość, nie psują statystyk ani skali profilu, a pod danymi lotu widać „pominięto błędne odczyty: N”. Nowy poziom, który utrzymuje się 15 s (np. po przerwie w zapisie), jest przyjmowany bez liczenia samego skoku do wznoszenia i długości śladu. Statystyki liczone są ze wszystkich punktów, na mapę i profil trafia do 6000 punktów.
@@ -170,6 +171,20 @@ Wysokość pochodzi z barometru wyrównanego do wysokości GPS (zapis IGC trzyma
 | Lot z zaznaczonym punktem | Z9 – mapa zmniejszona (przeloty) | Pytanie o usunięcie |
 |:---:|:---:|:---:|
 | <img src="docs/screens/pl/G_lot_punkt.png" width="100%" alt="Zapisany lot"> | <img src="docs/screens/pl/G_lot_polowa_skali.png" width="100%" alt="Mapa zmniejszona"> | <img src="docs/screens/pl/G_lot_usun.png" width="100%" alt="Usuwanie lotu"> |
+
+### Paliwo, profile sprzętu i nauka zużycia
+Czujnika paliwa nie ma – ParaNav liczy zużycie z czasu lotu, a **zużycia l/h uczy się z Twoich odczytów** po lotach (zbiornik z gęstą skalą wystarczy).
+
+* **Profil sprzętu** = zestaw: skrzydło (producent, model, reflex/klasyczne, prędkości z zamkniętymi i otwartymi trymerami, doskonałość), masa startowa i napęd, pojemność baku i zużycie na start. Profile tworzysz w aplikacji na telefonie (**Profile sprzętu** – edycja i wysyłanie, z wyborem aktywnego) albo w pliku `profiles.ini` na karcie (przykład w `sd_card/`). Aktywny profil: **Menu → Paliwo → Profil sprzętu**. Wszystko, czego ParaNav się uczy, jest osobne dla każdego profilu.
+* **Ekran PALIWO**: przyciski **-0,1 l / +0,1 l** ustawiają poziom w baku, **PEŁNY BAK** – pojemność baku z profilu; pasek pokazuje bak, u góry nazwa profilu.
+* **Po lądowaniu** (lot od 5 min) podsumowanie pyta **ILE ZOSTAŁO W BAKU?** – domyślnie szacunek; ustaw odczyt przyciskami -1 / -0,1 / +0,1 / +1 (albo KLAWISZ +0,1, BOOT -0,1) i **ZAPISZ** (przytrzymaj KLAWISZ) albo **POMIŃ** (przytrzymaj BOOT). Poziom zostaje na następny lot. Lot jest od razu analizowany (wiatr, prędkości, fazy).
+* **Model**: paliwo = A · czas w powietrzu + B (B – stały koszt startu: rozgrzewanie, kołowanie, nieudane starty), dopasowany do ostatnich 10 lotów profilu (nowsze ważą więcej; przy jednym locie B ≈ 0,2 l). Przy **pierwszych 3 lotach** profilu ParaNav pyta „NOWE ZUŻYCIE PALIWA – użyć?”, potem zmienia wartość sam (krótki komunikat). Od **8 lotów** osobno: wznoszenie, lot z zamkniętymi i z otwartymi trymerami, opadanie – stąd **najoszczędniejsza prędkość powrotu**: pod silny wiatr WRACAJ i zapas na powrót liczone są z otwartymi trymerami, jeśli to daje mniej litrów na kilometr (ekran PALIWO: „Powrót, trymery otw.”).
+* **Odczyty niemożliwe** (więcej niż przed startem, poniżej 1 lub powyżej 10 l/h) nie są brane do nauki. **Menu → Paliwo → Pomiary paliwa** – lista lotów z odczytami (szczegóły, usuwanie); plik `logs/flights.csv` (otworzysz w arkuszu).
+* **Podpowiedź ZRÓB KÓŁKO** – gdy wiatr jest starszy niż 15 min, lecisz poziomo ponad 150 m nad terenem i nie ma innych alarmów: jedno kółko albo krótki zawrót odświeża wiatr (a z nim czasy dolotu, paliwo na powrót i naukę prędkości trymerów). KLAWISZ = nie teraz (20 min), najczęściej co 15 min. **Menu → Paliwo → Podpowiedź: zrób kółko**: wył. / przy nauce (domyślnie – dopóki profil nie ma 8 lotów i prędkości trymerów) / zawsze.
+
+| Pytanie o bak po lądowaniu | Analiza zapisanego lotu |
+|:---:|:---:|
+| <img src="docs/screens/pl/H_bak_po_locie.png" width="100%" alt="Ile zostało w baku?"> | <img src="docs/screens/pl/H_lot_analiza.png" width="100%" alt="Analiza lotu"> |
 
 ### Wyjście ze strefy i kontrola trasy
 Gdy wlecisz w aktywną strefę (te same strefy, które dają alarm W STREFIE – klasy z listy ignorowanych i strefy nieaktywne wg AUP się nie liczą), alarm ma dwa przyciski:
@@ -239,7 +254,7 @@ Kreskowane są tylko strefy aktywne i istotne na Twojej wysokości: jesteś w ic
 Kafelki mapy: © OpenStreetMap contributors, SRTM | styl mapy © OpenTopoMap (CC-BY-SA). Aplikacja pobiera tylko to, co widać na ekranie, i zapisuje w pamięci telefonu (oglądane wcześniej okolice działają bez internetu); pobieranie całych obszarów na zapas jest niedozwolone przez serwer map.
 
 ## Wysyłanie plików z telefonu (Android)
-Aplikacja w katalogu `android/` (instrukcja budowania: `android/README.pl.md`) wysyła przez Bluetooth strefy (OpenAir), aktywacje na dziś, punkty i trasę (.cup) – bez wyjmowania karty SD. ParaNav sprawdza każdy plik przed zapisaniem i od razu go wczytuje; w czasie odbioru na dole ekranu jest pasek postępu, a na pasku stanu „TEL”. Włączanie/wyłączanie: Menu → System → Telefon (Bluetooth).
+Aplikacja w katalogu `android/` (instrukcja budowania: `android/README.pl.md`) wysyła przez Bluetooth strefy (OpenAir), aktywacje na dziś, punkty, trasę (.cup) i profile sprzętu – bez wyjmowania karty SD. ParaNav sprawdza każdy plik przed zapisaniem i od razu go wczytuje; w czasie odbioru na dole ekranu jest pasek postępu, a na pasku stanu „TEL”. Włączanie/wyłączanie: Menu → System → Telefon (Bluetooth).
 
 | Odbieranie pliku z telefonu | Ekran SYSTEM – wynik z telefonu |
 |:---:|:---:|
@@ -255,7 +270,9 @@ Aplikacja w katalogu `android/` (instrukcja budowania: `android/README.pl.md`) w
 /route/*.cup                trasa – kolejność punktów w pliku = kolejność trasy
 /terrain/N52E021.hgt ...    mapa terenu SRTM (.hgt, 3″ lub 1″)
 /maps/<obszar>/info.txt     mapa podkładowa dla ekranu TOPO (+ z10.pak … z14.pak)
+/profiles.ini               profile sprzętu (skrzydło, masa, napęd) – z aplikacji albo ręcznie
 /logs/                      zapisane loty .igc + .gpx
+/logs/flights.csv           pomiary paliwa i analiza lotów (dopisywane po każdym locie)
 ```
 Przykładowe (fikcyjne!) pliki są w katalogu `sd_card/`.
 
@@ -404,6 +421,14 @@ Po **3 awariach z rzędu**, każdej w ciągu 2 minut od startu, ParaNav uruchami
 ## Historia wersji
 
 Najnowsze na górze. Daty to dni, w których powstały paczki z kodem (2026). Numer firmware jest w `src/config.h`, aplikacji – w `android/app/build.gradle`. Od 0.5.8 gotowe pliki są w zakładce **Releases**.
+
+### Następna wersja (w przygotowaniu)
+* **Profile sprzętu** (skrzydło + masa startowa + napęd): edycja i wysyłanie w aplikacji, `profiles.ini` na karcie, wybór w Menu → Paliwo → Profil sprzętu.
+* **Nauka zużycia paliwa**: pytanie ILE ZOSTAŁO W BAKU? po lądowaniu, model „czas w powietrzu + koszt startu”, potem osobno fazy lotu i trymery; przy pierwszych 3 lotach propozycja, potem automatycznie; lista pomiarów z usuwaniem (`logs/flights.csv`).
+* Ekran PALIWO: poziom w baku co 0,1 l, PEŁNY BAK = pojemność z profilu, nazwa profilu, zużycie „z N lotów”.
+* **Analiza lotu** (zakładka ANALIZA w zapisanych lotach): wiatr, prędkość powietrzna z zamkniętymi / otwartymi trymerami, wznoszenie, lot poziomy, szybowanie.
+* **Najoszczędniejsza prędkość powrotu**: pod silny wiatr WRACAJ liczy zapas z otwartymi trymerami, gdy to mniej litrów na km.
+* Podpowiedź **ZRÓB KÓŁKO**, gdy wiatr jest nieaktualny (tylko w spokojnym locie poziomym, bez innych alarmów).
 
 ### 0.5.12 – 25.11
 * Zapisane loty: filtr fizycznie niemożliwych skoków wysokości i pozycji (uszkodzone zapisy, błędy GPS) – nie psują statystyk ani skali profilu; liczba pominiętych odczytów pod danymi lotu.

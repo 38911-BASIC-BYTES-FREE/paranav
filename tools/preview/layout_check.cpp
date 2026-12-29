@@ -20,6 +20,8 @@
 #include "terrain.h"
 #include "topo.h"
 #include "flightlog.h"
+#include "analysis.h"
+#include "fuelmodel.h"
 #include "i18n.h"
 #include "fanet.h"
 #include "ui/canvas.h"
@@ -118,6 +120,9 @@ static void render(World& w, const std::string& name) {
     ui::UiContext u;
     u.nav = &w.fc->state(); u.set = &w.set; u.asp = &w.asp; u.hits = &w.hits; u.wpts = &w.wp; u.route = &w.route;
     u.fc = w.fc.get(); u.terrain = &w.terr; u.alerts = &w.alerts; u.sys = &w.sys;
+    static FuelModel fm;
+    fm.n = name == "skrajne" ? 10 : 2;
+    u.fuel = &fm;
     static TopoMap topo;
     static bool topoInit = false;
     if (!topoInit) {
@@ -214,6 +219,32 @@ static void render(World& w, const std::string& name) {
     ui::drawSummary(c, u);
     analyse(name + "/PODSUMOWANIE", boxes, false);
     savePgm("/tmp/layout/" + name + "_summary.pgm");
+    {   // summary with the tank question; learned fuel flow proposal
+        bool ext = name == "skrajne";
+        ui::FuelAsk fa;
+        fa.active = true;
+        fa.value = ext ? 39.9f : 4.6f;
+        fa.est = ext ? 39.9f : 4.4f;
+        fa.startL = ext ? 40.f : 9.f;
+        fa.tankL = ext ? 40.f : 14.f;
+        boxes.clear();
+        ui::drawSummary(c, u, &fa);
+        analyse(name + "/PODSUMOWANIE-BAK", boxes, false);
+        savePgm("/tmp/layout/" + name + "_summary_tank.pgm");
+        bool ok = ui::summaryButtonAt(520, 350) == ui::SB_M1 && ui::summaryButtonAt(930, 350) == ui::SB_P1 &&
+                  ui::summaryButtonAt(560, 440) == ui::SB_SKIP && ui::summaryButtonAt(900, 440) == ui::SB_SAVE &&
+                  ui::summaryButtonAt(200, 440) == ui::SB_NONE;
+        if (!ok) std::printf("  [PODSUMOWANIE-BAK] wrong button mapping\n"), problems++;
+        boxes.clear();
+        ui::drawYesNo(c, u, TR("NOWE ZUŻYCIE PALIWA", "NEW FUEL FLOW"),
+                      ext ? TR("19.9 l/h zamiast 19.9 l/h", "19.9 l/h instead of 19.9 l/h") : TR("3.8 l/h zamiast 3.5 l/h", "3.8 l/h instead of 3.5 l/h"),
+                      TR("wyliczone z 3 lot.  ·  profil Dudek Hadron 3 XX ciężki zestaw", "learned from 3 flight(s)  ·  profile Dudek Hadron 3 XX heavy set"),
+                      TR("NIE", "NO"), TR("UŻYJ", "USE"));
+        analyse(name + "/PROPOZYCJA", boxes, false);
+        savePgm("/tmp/layout/" + name + "_propose.pgm");
+        if (ui::yesNoButtonAt(200, 380) != 0 || ui::yesNoButtonAt(700, 380) != 1 || ui::yesNoButtonAt(500, 200) != -1)
+            std::printf("  [PROPOZYCJA] wrong button mapping\n"), problems++;
+    }
     {   // "LANDED?" question over the flight screen (extreme values in the extreme scenario)
         bool ext = name == "skrajne";
         NavState ln = *u.nav;
@@ -287,6 +318,34 @@ static void render(World& w, const std::string& name) {
         boxes.clear();
         ui::drawFlightView(c, u, fv);
         analyse(name + "/LOT-PUNKT", boxes, false);
+        {   // analysis tab: worst-case values / two trims; "no circles" / one trim / too short
+            ui::FlightView an = fv;
+            an.showAnalysis = true;
+            FlightAnalysis& a = an.an;
+            a.ok = true;
+            a.windCover = 1; a.windKmh = ext ? 69 : 14; a.windFromDeg = ext ? 359 : 250;
+            a.slowKmh = ext ? 99 : 39; a.fastKmh = ext ? 199 : 52; a.levelKmh = 45;
+            a.tClimb = ext ? 99 * 3600 : 300; a.climbAvgMs = ext ? -9.9f : 1.4f;
+            a.tLevelSlow = ext ? 99 * 3600 : 3000; a.tLevelFast = ext ? 99 * 3600 : 900; a.tDescent = 200;
+            a.glideKmh = ext ? 99 : 37; a.glideSinkMs = ext ? 9.9f : 1.3f;
+            an.fuelUsedL = ext ? 99.9f : 6.4f;
+            boxes.clear();
+            ui::drawFlightView(c, u, an);
+            analyse(name + "/LOT-ANALIZA", boxes, false);
+            savePgm("/tmp/layout/" + name + "_flight_analysis.pgm");
+            a.windCover = 0; a.fastKmh = 0; a.glideKmh = 0; an.fuelUsedL = -1;
+            boxes.clear();
+            ui::drawFlightView(c, u, an);
+            analyse(name + "/LOT-ANALIZA-2", boxes, false);
+            a.ok = false;
+            boxes.clear();
+            ui::drawFlightView(c, u, an);
+            analyse(name + "/LOT-ANALIZA-3", boxes, false);
+            ui::FlightView tt = fv;
+            bool ok = ui::flightViewTap(tt, 220, 110) == ui::FV_REDRAW && tt.showAnalysis && ui::flightViewTap(tt, 60, 110) == ui::FV_REDRAW &&
+                      !tt.showAnalysis && ui::flightViewTap(tt, 60, 110) == ui::FV_NONE;
+            if (!ok) std::printf("  [LOT-ANALIZA] wrong tab mapping\n"), problems++;
+        }
         fv.askDelete = true;
         ui::drawFlightView(c, u, fv);
         boxes.clear();
@@ -533,6 +592,11 @@ int main(int argc, char** argv) {
         w.alerts.set(AL_LOW_AGL, true, 1, TR("NISKO!", "LOW!"), TR("-999 m nad terenem", "-999 m AGL"));
         w.alerts.set(AL_GPS_LOST, true, 1, TR("BRAK GPS", "NO GPS"), TR("nawigacja i strefy nieaktualne", "navigation and airspace not updated"));
         w.alerts.set(AL_BATTERY, true, 1, TR("SŁABA BATERIA", "LOW BATTERY"), "1 %");
+        w.alerts.set(AL_CIRCLE_HINT, true, 1, TR("ZRÓB KÓŁKO", "FLY A CIRCLE"),
+                     TR("albo zawróć na chwilę – odświeżę wiatr i zużycie", "or turn back briefly – to refresh the wind and fuel use"));
+        w.set.profile = "Dudek Hadron 3 XX ciężki zestaw";
+        w.set.tankL = 40;
+        n.returnFast = true; w.set.trimFastKmh = 199;
         w.alerts.set(AL_BARO_LOST, true, 1, TR("BRAK BAROMETRU", "NO BAROMETER"),
                      TR("wysokość i vario z GPS (mniej dokładne)", "altitude and vario from GPS (less accurate)"));
         w.fc->lastFlight = {true, 99 * 3600 + 59 * 60, 9999, 12.3f, -12.3f, 999.9f, 999.9f, 99.9f};

@@ -15,6 +15,7 @@ enum AlertId : uint8_t {
     AL_GPS_LOST,
     AL_BARO_LOST,        // barometer (cable or BlueFly) lost in flight -> altitude from GPS
     AL_BATTERY,
+    AL_CIRCLE_HINT,      // hint: fly a circle (or turn back briefly) - the wind estimate is old
     AL_COUNT
 };
 

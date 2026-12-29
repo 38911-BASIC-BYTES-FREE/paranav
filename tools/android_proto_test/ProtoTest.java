@@ -112,6 +112,12 @@ public class ProtoTest {
         up.setReplyTimeout(10000);
         up.delete("waypoints/ostatni_zgubiony.cup");
 
+        // gear profiles: fixed file profiles.ini, name = the profile to make active
+        byte[] prof = "[Hadron 3 XX]\nwingMaker=Dudek\ntrimKmh=42\n\n[Klasyczne]\ntrimKmh=37\n".getBytes(StandardCharsets.UTF_8);
+        r = up.upload("profiles", "Hadron 3 XX", prof, Uploader.FLAG_ACTIVATE, null);
+        check(r.startsWith("OK END 2 profiles.ini"), "profiles -> " + r);
+        check(Arrays.equals(prof, Files.readAllBytes(Paths.get(root, "profiles.ini"))), "profiles.ini identical on the device");
+
         List<String> files = up.list();
         check(files.size() == 4, "LIST -> " + files);
         up.delete("waypoints/punkty.cup");

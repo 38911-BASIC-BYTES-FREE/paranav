@@ -1,4 +1,5 @@
 #include "filexfer.h"
+#include "profiles.h"
 #include "i18n.h"
 
 #include <dirent.h>
@@ -66,6 +67,7 @@ std::string FileReceiver::targetPath(const std::string& root, const std::string&
     if (kind == "activations") return root + "/airspace/activations.txt";
     if (kind == "waypoints") return root + "/waypoints/" + sanitize(name, ".cup");
     if (kind == "route") return root + "/route/" + sanitize(name, ".cup");
+    if (kind == "profiles") return root + "/profiles.ini";  // name = profile to make active
     return "";
 }
 
@@ -311,6 +313,13 @@ bool FileReceiver::install(const std::string& root, const Pending& p, std::strin
         if (count <= 0) {
             std::remove(p.tmpPath.c_str());
             msg = TR("brak punktów trasy w pliku", "no route points in the file");
+            return false;
+        }
+    } else if (p.kind == "profiles") {
+        count = (int)loadProfiles(p.tmpPath.c_str()).size();
+        if (count <= 0) {
+            std::remove(p.tmpPath.c_str());
+            msg = TR("brak profili w pliku", "no profiles in the file");
             return false;
         }
     } else if (p.kind == "activations") {

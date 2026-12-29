@@ -54,6 +54,8 @@
 #define PATH_TERRAIN SD_MOUNT "/terrain"
 #define PATH_MAPS SD_MOUNT "/maps"
 #define PATH_LOGS SD_MOUNT "/logs"
+#define PATH_PROFILES SD_MOUNT "/profiles.ini"
+#define PATH_FLIGHTS SD_MOUNT "/logs/flights.csv"
 
 // Timing
 #define LONG_PRESS_MS 700

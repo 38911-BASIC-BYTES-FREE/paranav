@@ -17,6 +17,7 @@
 #include "i18n.h"
 #include "fanet.h"
 #include "flightlog.h"
+#include "analysis.h"
 #include "logger.h"
 #include "ui/canvas.h"
 #include "ui/menu.h"
@@ -261,6 +262,16 @@ int main(int argc, char** argv) {
     fc.lastFlight.valid = true;
     ui::drawSummary(c, u);
     savePgm(out + "/A_summary.pgm");
+    {   // tank question after landing
+        ui::FuelAsk fa;
+        fa.active = true;
+        fa.startL = 9.0f;
+        fa.est = std::round((9.0f - fc.lastFlight.fuelUsedL) * 10) / 10;
+        fa.value = 4.6f;
+        fa.tankL = 14;
+        ui::drawSummary(c, u, &fa);
+        savePgm(out + "/H_bak_po_locie.pgm");
+    }
     sys.phoneState = 3; sys.phoneProgress = 0.62f; sys.phoneFile = "openaip_airspace_pl.txt";
     sys.phoneLast = TR("812 stref – airspace/openaip_airspace_pl.txt", "812 airspaces – airspace/openaip_airspace_pl.txt");
     ui::drawScreen(c, ui::SCR_FLIGHT, u);
@@ -360,6 +371,14 @@ int main(int argc, char** argv) {
             ui::flightViewZoom(fv, -1);
             ui::drawFlightView(c, u3, fv);
             savePgm(out + "/G_lot_bez_mapy_w_skali.pgm");
+            // analysis tab (the demo flight + a fuel reading)
+            ui::flightViewFit(fv);
+            fv.cursor = -1;
+            fv.showAnalysis = true;
+            fv.an = analyzeFlight(fl);
+            fv.fuelUsedL = 5.1f;
+            ui::drawFlightView(c, u3, fv);
+            savePgm(out + "/H_lot_analiza.pgm");
         }
         u.topo = &topo;
     }

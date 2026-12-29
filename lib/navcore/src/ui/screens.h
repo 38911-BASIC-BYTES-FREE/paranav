@@ -14,6 +14,8 @@
 #include "../topo.h"
 #include "../fanet.h"
 #include "../flightlog.h"
+#include "../analysis.h"
+#include "../fuelmodel.h"
 #include "../waypoints.h"
 #include "canvas.h"
 
@@ -92,6 +94,7 @@ struct UiContext {
     // last known GPS position (also from before the last power-off): the TOPO screen shows the map
     // there while waiting for a fix; NAN = unknown
     double lastLat = NAN, lastLon = NAN;
+    const nav::FuelModel* fuel = nullptr;  // learned consumption of the active gear profile
 };
 
 void drawScreen(Canvas& c, ScreenId s, const UiContext& u);
@@ -108,7 +111,22 @@ int landingAskButtonAt(int x, int y);
 // Route check result after a route is activated: zones crossed by the route
 void drawRouteCheck(Canvas& c, const UiContext& u, const std::string& routeName,
                     const std::vector<nav::RouteConflict>& list);
-void drawSummary(Canvas& c, const UiContext& u);
+// Flight summary after landing. With ask: also "how much fuel is left in the tank?" (value set with
+// the buttons / keys, then SAVE or SKIP).
+struct FuelAsk {
+    bool active = false;
+    float value = 0;   // pilot's reading [l]
+    float est = 0;     // estimate (start - used)
+    float startL = 0;  // tank level at takeoff
+    float tankL = 14;
+};
+void drawSummary(Canvas& c, const UiContext& u, const FuelAsk* ask = nullptr);
+enum SummaryButton { SB_NONE = -1, SB_M1 = 0, SB_M01, SB_P01, SB_P1, SB_SKIP, SB_SAVE };
+SummaryButton summaryButtonAt(int x, int y);
+// Yes / no card over a white screen (e.g. learned fuel flow proposal): 0 = no (left), 1 = yes, -1
+void drawYesNo(Canvas& c, const UiContext& u, const std::string& title, const std::string& line1,
+               const std::string& line2, const char* no, const char* yes);
+int yesNoButtonAt(int x, int y);
 void drawPowerHint(Canvas& c);
 void drawTransferBanner(Canvas& c, const UiContext& u);  // file upload from the phone in progress  // "keep holding to power off" overlay
 // topo != null: decorative map background around (lat, lon) - or the first map area's centre
@@ -129,6 +147,10 @@ struct FlightView {
     // lower for a flight that does not fit (then without the map).
     bool mapUnder = false;
     int zMin = 5, zMax = 14, zFloor = 5;
+    // panel tab: flight data / analysis (wind, airspeeds, phases, glide, fuel)
+    bool showAnalysis = false;
+    nav::FlightAnalysis an;
+    float fuelUsedL = -1;  // from logs/flights.csv (-1 = not entered)
 };
 enum FlightViewAction { FV_NONE, FV_REDRAW, FV_CLOSE, FV_DELETE };
 void flightViewSetMaps(FlightView& v, nav::TopoMap* topo);  // zoom range from the maps under the flight (call after log is set)

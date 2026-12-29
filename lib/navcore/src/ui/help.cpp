@@ -93,6 +93,9 @@ static const std::vector<HelpTopic> kTopicsPl = {
      "startu i czas lotu. Wybierz lot, aby go obejrzeć (po lądowaniu; w locie lista się nie otwiera).\n"
      "– Po lewej dane lotu: czas, długość śladu, średnia prędkość, przewyższenie i wartości maksymalne (wysokość, "
      "odległość od startu, wznoszenie i opadanie z 10 s, prędkość).\n"
+     "– Zakładka ANALIZA: średni wiatr (z kółek i zmian kierunku), prędkość powietrzna z zamkniętymi i otwartymi "
+     "trymerami, czas wznoszenia, lotu poziomego i szybowania (prędkość i opadanie bez "
+     "silnika) oraz paliwo z pomiaru po locie. Wiatr liczony jest tylko tam, gdzie był lot w kilku kierunkach.\n"
      "– Mapa: ślad (podwójna linia; strzałki kierunku lotu, gdy ślad jest na ekranie dość duży) na mapie z karty (białe tło, gdzie mapy nie ma). "
      "Kropka – start, kwadrat – lądowanie. "
      "Przyciski + i – albo KLAWISZ / BOOT krótko: przybliż / oddal; CAŁY – cały lot. Dotyk mapy przesuwa ten punkt "
@@ -157,13 +160,30 @@ static const std::vector<HelpTopic> kTopicsPl = {
      "trójkąt – Twoja wysokość, linia przerywana – ślizg bez silnika."},
 
     {"Ekran PALIWO",
-     "– Duża liczba – zapas czasu lotu (h:mm). Pod nią litry i pasek z zaznaczoną rezerwą.\n"
-     "– Z prawej: zużycie, rezerwa, prędkość przelotowa, paliwo potrzebne na powrót z rezerwą, czas powrotu i "
-     "margines. WRACAJ! = margines ujemny.\n"
-     "– Przyciski dotykowe: -0,5 l / +0,5 l – paliwo na starcie; PEŁNY BAK – zeruje zużycie; SILNIK – gdy wyłączony, "
-     "licznik paliwa stoi.\n"
-     "Zużycie liczone jest z czasu pracy silnika i ustawionego zużycia l/h – nie ma czujnika paliwa. "
-     "Przed lotem ustaw paliwo w Menu > Paliwo."},
+     "– Duża liczba – zapas czasu lotu (h:mm). Pod nią litry i pasek baku z zaznaczoną rezerwą; u góry nazwa profilu.\n"
+     "– Z prawej: zużycie (z ilu lotów wyliczone), rezerwa, prędkość powrotu, paliwo potrzebne na powrót z rezerwą, "
+     "czas powrotu i margines. WRACAJ! = margines ujemny. Gdy pod silny wiatr mniej paliwa zużyjesz z otwartymi "
+     "trymerami, wiersz pokazuje: Powrót, trymery otw.\n"
+     "– Przyciski dotykowe: -0,1 l / +0,1 l – poziom w baku (odczytany ze skali zbiornika); PEŁNY BAK – pojemność "
+     "baku z profilu; SILNIK – gdy wyłączony, licznik paliwa stoi.\n"
+     "Nie ma czujnika paliwa: zużycie liczone jest z czasu lotu i zużycia l/h, którego ParaNav uczy się z odczytów "
+     "po lotach (temat Paliwo i profile)."},
+
+    {"Paliwo i profile",
+     "Profil to zestaw: skrzydło, masa startowa i napęd. Tworzysz go w aplikacji (Profile sprzętu) albo w pliku "
+     "profiles.ini na karcie; aktywny wybierasz w Menu > Paliwo > Profil sprzętu. Profil ustawia prędkości, "
+     "doskonałość i pojemność baku.\n"
+     "Po każdym locie (od 5 min) podsumowanie pyta: ILE ZOSTAŁO W BAKU? Odczytaj poziom ze skali i ustaw go "
+     "przyciskami -1 / -0,1 / +0,1 / +1 (albo KLAWISZ +0,1, BOOT -0,1), potem ZAPISZ (przytrzymaj KLAWISZ). "
+     "POMIŃ (przytrzymaj BOOT) zostawia szacunek. Poziom zostaje zapamiętany na następny lot.\n"
+     "Z odczytów ParaNav liczy zużycie w powietrzu (l/h) i stały koszt startu (rozgrzewanie, kołowanie). Przy "
+     "pierwszych 3 lotach profilu pyta, czy użyć nowej wartości, potem zmienia ją sam. Od 8 lotów osobno liczy "
+     "wznoszenie, lot z zamkniętymi i otwartymi trymerami oraz opadanie – stąd najoszczędniejsza prędkość powrotu.\n"
+     "Odczyty niemożliwe (więcej niż przed startem, poniżej 1 lub powyżej 10 l/h) nie są brane do nauki. "
+     "Lista: Menu > Paliwo > Pomiary paliwa (szczegóły i usuwanie); plik logs/flights.csv.\n"
+     "Podpowiedź ZRÓB KÓŁKO pojawia się, gdy wiatr jest starszy niż 15 min, lecisz poziomo ponad 150 m nad terenem "
+     "i nie ma innych alarmów – kółko albo krótki zawrót odświeża wiatr i naukę. KLAWISZ = nie teraz (20 min). "
+     "Ustawienie: Menu > Paliwo > Podpowiedź: zrób kółko (wył. / przy nauce / zawsze)."},
 
     {"Ekran SYSTEM",
      "Stan urządzenia, przydatny przy problemach.\n"
@@ -380,6 +400,9 @@ static const std::vector<HelpTopic> kTopicsEn = {
      "airtime. Choose one to view it (after landing; the list does not open in flight).\n"
      "– On the left: airtime, track length, average speed, max gain and the maximum values (altitude, distance "
      "from takeoff, climb and sink over 10 s, speed).\n"
+     "– ANALYSIS tab: average wind (from circles and heading changes), airspeed with trimmers closed and open, time "
+     "in climb, level flight and glide (engine-off speed and sink), and the fuel from the "
+     "reading after the flight. The wind needs flying in several directions.\n"
      "– Map: the track (double line; arrows in the flying direction when the track is big enough on the screen) over the map from the card (white where "
      "there is no map). Dot – takeoff, square – landing. "
      "Buttons + and – or KEY / BOOT short: zoom in / out; ALL – whole flight. Tap the map to move that point to the "
@@ -443,13 +466,31 @@ static const std::vector<HelpTopic> kTopicsEn = {
      "triangle – your altitude, dashed line – engine-off glide."},
 
     {"FUEL screen",
-     "– Big number – endurance (h:mm). Below: litres and a bar with the reserve marked.\n"
-     "– On the right: fuel flow, reserve, cruise speed, fuel needed to get home with reserve, time to home and "
-     "margin. TURN BACK! = negative margin.\n"
-     "– Touch buttons: -0.5 l / +0.5 l – fuel at takeoff; FULL TANK – resets fuel used; ENGINE – when off, the fuel "
-     "counter stops.\n"
-     "Consumption is computed from engine running time and the set flow in l/h – there is no fuel sensor. "
-     "Set the fuel before the flight in Menu > Fuel."},
+     "– Big number – endurance (h:mm). Below: litres and the tank bar with the reserve marked; the profile name at the top.\n"
+     "– On the right: fuel flow (and from how many flights), reserve, return speed, fuel needed to get home with "
+     "reserve, time to home and margin. TURN BACK! = negative margin. When open trimmers use less fuel into a "
+     "strong headwind, the row shows: Return, trims open.\n"
+     "– Touch buttons: -0.1 l / +0.1 l – the level in the tank (read on the tank scale); FULL TANK – the tank "
+     "capacity from the profile; ENGINE – when off, the fuel counter stops.\n"
+     "There is no fuel sensor: use is computed from the flight time and the flow in l/h, which ParaNav learns from "
+     "the readings after flights (topic Fuel and profiles)."},
+
+    {"Fuel and profiles",
+     "A profile is a set: wing, take-off mass and engine. Create it in the app (Gear profiles) or in profiles.ini "
+     "on the card; choose the active one in Menu > Fuel > Gear profile. The profile sets the speeds, glide ratio "
+     "and tank capacity.\n"
+     "After every flight (5 min or longer) the summary asks: FUEL LEFT IN THE TANK? Read the level on the scale and "
+     "set it with -1 / -0.1 / +0.1 / +1 (or KEY +0.1, BOOT -0.1), then SAVE (hold KEY). SKIP (hold BOOT) keeps the "
+     "estimate. The level is remembered for the next flight.\n"
+     "From the readings ParaNav learns the flow in the air (l/h) and the fixed cost of a start (warm-up, taxiing). "
+     "For the first 3 flights of a profile it asks whether to use the new value, then it updates it by itself. From "
+     "8 flights it separates climb, level flight with trimmers closed and open, and descent – this gives the most "
+     "economical return speed.\n"
+     "Impossible readings (more than before takeoff, below 1 or above 10 l/h) are not used. "
+     "List: Menu > Fuel > Fuel records (details and delete); file logs/flights.csv.\n"
+     "The hint FLY A CIRCLE shows when the wind is older than 15 min, you fly level more than 150 m above the "
+     "ground and there is no other alert – a circle or a short turn back refreshes the wind and the learning. "
+     "KEY = not now (20 min). Setting: Menu > Fuel > Hint: fly a circle (off / while learning / always)."},
 
     {"SYSTEM screen",
      "Device status, useful when troubleshooting.\n"

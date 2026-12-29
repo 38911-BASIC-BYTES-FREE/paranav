@@ -163,6 +163,7 @@ Without an answer the flight goes on. If you still do not move, the flight ends 
 * **the track on the background map** from the card (white where there is no map); the track is a hollow double line with arrows in the flying direction (roads are solid black); the arrows are left out when the track takes less than ~200 px on the screen – zoomed far out, a short flight is not buried under them, dot – takeoff, square – landing. Every change of the map view does a full e-paper refresh (no ghost of the previous view).
 * **zoom range** follows the maps on the card under the flight: from the most detailed level down to one level below the lowest – drawn from the tiles one level up at half size (e.g. z9 from z10: a ~120 km wide window, for cross-country flights); at the end of the range the button is faded. A flight that still does not fit is shown whole by **ALL** without the map ("no map at this scale"). A flight with no map under it – any zoom (z5–z14) on a white background. **+ / –** (or KEY / BOOT short) – zoom in / out, **ALL** – whole flight, **tap the map** to move that point to the centre,
 * **altitude profile** at the bottom (hatched – ground, with `.hgt` files). **Tap the profile** to select a moment: a ring on the map and, below the profile, time, altitude, height above ground, vario and speed,
+* **ANALYSIS tab** (above the flight data): average wind (from circles and flying in different directions), airspeed with trimmers closed and open, time in climb, level flight and glide (engine-off speed and sink), and the fuel from the reading after the flight,
 * **DELETE** (or hold BOOT) – after a confirmation the IGC and GPX files are removed; **CLOSE** (or hold KEY) – back.
 
 Altitude comes from the barometer levelled to GPS altitude (the IGC file keeps the QNE pressure altitude), without a barometer from GPS. **Physically impossible jumps** – over 30 m/s vertically or 300 km/h horizontally (broken records, GPS errors, also in files from other devices) – are skipped: the last good value is kept, they do not spoil the statistics or the profile scale, and "bad readings skipped: N" shows under the flight data. A new level that stays for 15 s (e.g. after a gap in the log) is accepted, without counting the jump itself as climb or track length. Statistics use every fix; up to 6000 points go to the map and the profile.
@@ -170,6 +171,20 @@ Altitude comes from the barometer levelled to GPS altitude (the IGC file keeps t
 | Flight with a selected point | z9 – map at half size (cross-country) | Delete question |
 |:---:|:---:|:---:|
 | <img src="docs/screens/en/G_lot_punkt.png" width="100%" alt="Saved flight"> | <img src="docs/screens/en/G_lot_polowa_skali.png" width="100%" alt="Half-size map"> | <img src="docs/screens/en/G_lot_usun.png" width="100%" alt="Deleting a flight"> |
+
+### Fuel, gear profiles and learning the consumption
+There is no fuel sensor – ParaNav computes the use from the flight time and **learns the flow in l/h from your readings** after flights (a tank with a fine scale is enough).
+
+* **Gear profile** = a set: wing (maker, model, reflex/classic, speeds with trimmers closed and open, glide ratio), take-off mass and engine, tank capacity and a starting flow. Create profiles in the phone app (**Gear profiles** – edit and send, choosing the active one) or in `profiles.ini` on the card (example in `sd_card/`). Active profile: **Menu → Fuel → Gear profile**. Everything ParaNav learns is kept per profile.
+* **FUEL screen**: **-0.1 l / +0.1 l** set the level in the tank, **FULL TANK** – the tank capacity from the profile; the bar shows the tank, the profile name is at the top.
+* **After landing** (flights of 5 min or more) the summary asks **FUEL LEFT IN THE TANK?** – the estimate by default; set your reading with -1 / -0.1 / +0.1 / +1 (or KEY +0.1, BOOT -0.1) and **SAVE** (hold KEY) or **SKIP** (hold BOOT). The level is kept for the next flight. The flight is analysed right away (wind, speeds, phases).
+* **Model**: fuel = A · airtime + B (B – the fixed cost of a start: warm-up, taxiing, aborted launches), fitted to the last 10 flights of the profile (newer ones weigh more; with one flight B ≈ 0.2 l). For the **first 3 flights** of a profile ParaNav asks "NEW FUEL FLOW – use it?", then it updates the value by itself (short message). From **8 flights** it separates climb, level flight with trimmers closed and open, and descent – giving the **most economical return speed**: into a strong headwind TURN BACK and the return fuel use open trimmers when that needs fewer litres per km (FUEL screen: "Return, trims open").
+* **Impossible readings** (more than before takeoff, below 1 or above 10 l/h) are not used. **Menu → Fuel → Fuel records** – flights with readings (details, delete); file `logs/flights.csv` (opens in a spreadsheet).
+* **Hint FLY A CIRCLE** – when the wind is older than 15 min, you fly level more than 150 m above the ground and there is no other alert: one circle or a short turn back refreshes the wind (and with it ETAs, return fuel and the trimmer speed learning). KEY = not now (20 min), at most every 15 min. **Menu → Fuel → Hint: fly a circle**: off / while learning (default – until the profile has 8 flights and trimmer speeds) / always.
+
+| Tank question after landing | Saved flight analysis |
+|:---:|:---:|
+| <img src="docs/screens/en/H_bak_po_locie.png" width="100%" alt="Fuel left in the tank?"> | <img src="docs/screens/en/H_lot_analiza.png" width="100%" alt="Flight analysis"> |
 
 ### Airspace exit and route check
 When you enter active airspace (the zones that raise the INSIDE alert – ignored classes and zones inactive according to the AUP file do not count), the alert has two buttons:
@@ -239,7 +254,7 @@ Only active airspace relevant at your altitude is hatched: you are within its ve
 Map tiles: © OpenStreetMap contributors, SRTM | map style © OpenTopoMap (CC-BY-SA). The app downloads only what is shown on the screen and keeps it in its cache (works offline for areas viewed before); bulk download is not allowed by the tile server.
 
 ## Uploading files from a phone (Android)
-The app in `android/` (build instructions: `android/README.md`) sends airspace (OpenAir), today's activations, waypoints and routes (.cup) via Bluetooth – without removing the SD card. ParaNav checks every file before saving and loads it immediately; during the upload a progress bar is shown at the bottom of the screen and "TEL" in the status bar. On/off: Menu → System → Phone (Bluetooth). The app is in English, or in Polish when the phone is set to Polish.
+The app in `android/` (build instructions: `android/README.md`) sends airspace (OpenAir), today's activations, waypoints, routes (.cup) and gear profiles via Bluetooth – without removing the SD card. ParaNav checks every file before saving and loads it immediately; during the upload a progress bar is shown at the bottom of the screen and "TEL" in the status bar. On/off: Menu → System → Phone (Bluetooth). The app is in English, or in Polish when the phone is set to Polish.
 
 | Receiving a file from the phone | SYSTEM screen – result from the phone |
 |:---:|:---:|
@@ -255,7 +270,9 @@ The app in `android/` (build instructions: `android/README.md`) sends airspace (
 /route/*.cup                route – order of the points in the file = order of the route
 /terrain/N52E021.hgt ...    SRTM terrain data (.hgt, 3″ or 1″)
 /maps/<area>/info.txt       base map for the TOPO screen (+ z10.pak … z14.pak)
+/profiles.ini               gear profiles (wing, mass, engine) – from the app or by hand
 /logs/                      recorded flights .igc + .gpx
+/logs/flights.csv           fuel readings and flight analysis (appended after every flight)
 ```
 Example (fictional!) files are in `sd_card/`.
 
@@ -404,6 +421,14 @@ After **3 crashes in a row** within 2 minutes of starting, ParaNav starts in **s
 ## Version history
 
 Newest first. Dates are the days the code packages were made (2026). The firmware number is in `src/config.h`, the app's in `android/app/build.gradle`. From 0.5.8 on, ready-made files are in **Releases**.
+
+### Next version (in preparation)
+* **Gear profiles** (wing + take-off mass + engine): edited and sent from the app, `profiles.ini` on the card, chosen in Menu → Fuel → Gear profile.
+* **Learning the fuel flow**: FUEL LEFT IN THE TANK? after landing, model "airtime + cost of a start", then flight phases and trimmers separately; proposed for the first 3 flights, then automatic; list of records with delete (`logs/flights.csv`).
+* FUEL screen: tank level in 0.1 l steps, FULL TANK = capacity from the profile, profile name, flow "from N flights".
+* **Flight analysis** (ANALYSIS tab of saved flights): wind, airspeed with trimmers closed / open, climb, level flight, glide.
+* **Most economical return speed**: into a strong headwind TURN BACK counts the fuel with open trimmers when that is fewer litres per km.
+* Hint **FLY A CIRCLE** when the wind is out of date (only in calm level flight, without other alerts).
 
 ### 0.5.12 – 25 Nov
 * Saved flights: filter for physically impossible altitude and position jumps (broken records, GPS errors) – they no longer spoil the statistics or the profile scale; the number of skipped readings shows under the flight data.

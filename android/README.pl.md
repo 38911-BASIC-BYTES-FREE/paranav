@@ -9,6 +9,7 @@ Prosta aplikacja (Java, bez dodatkowych bibliotek, Android 8.0+), która łączy
 * strefy – plik OpenAir `.txt` wybrany z telefonu (opcja „Zastąp poprzednie strefy”),
 * aktywacje stref na dziś – wpisywane w aplikacji (`EPTR12 0800-1500`, czas UTC),
 * punkty i trasę – pliki SeeYou `.cup`,
+* profile sprzętu (skrzydło, masa startowa, napęd) – edycja w telefonie i wysyłanie jako `profiles.ini`, z wyborem aktywnego profilu,
 * pokazuje / usuwa pliki zapisane w urządzeniu,
 * **planuje trasy na mapie** (OpenTopoMap, bez zewnętrznych bibliotek) z widocznymi strefami i punktami i trzyma je w telefonie („Moje trasy”: edycja, wysyłanie, duplikowanie, zmiana nazwy, eksport/import `.cup`).
 

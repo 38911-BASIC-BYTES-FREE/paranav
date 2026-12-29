@@ -16,6 +16,12 @@ struct Settings {
     float fuelFlowLph = 3.5f;     // consumption [l/h]
     float fuelReserveMin = 15.f;  // reserve to keep on landing [min]
     float cruiseKmh = 40.f;       // trim airspeed under power [km/h]
+    float tankL = 14.f;           // tank capacity [l] ("full tank" on the FUEL screen)
+    std::string profile;          // active gear profile (section in /profiles.ini; empty = none)
+    int circleHint = 1;           // "do a circle" hint when the wind is old: 0 off, 1 while learning, 2 always
+    // fuel model learned from flights (logs/flights.csv), 0 = not yet: in level flight with trimmers
+    // closed / open [l/h] at the learned airspeeds [km/h] - for the best return speed
+    float fuelSlowLph = 0, fuelFastLph = 0, trimSlowKmh = 0, trimFastKmh = 0;
 
     // glide (engine off) polar
     float glideRatio = 6.0f;      // still-air L/D of wing+motor

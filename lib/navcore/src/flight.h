@@ -106,6 +106,8 @@ struct NavState {
     bool engineOn = true;
     float fuelUsedL = 0, fuelLeftL = 0, enduranceMin = 0;
     float returnNeedL = 0, returnMarginMin = 0;
+    bool returnFast = false;     // return with trimmers open (less fuel per km into the wind)
+    float returnFlowLph = 0;     // consumption assumed for the return
     bool fuelConfigured = true;
 };
 

@@ -14,6 +14,9 @@
 #include "geo.h"
 #include "logger.h"
 #include "flightlog.h"
+#include "profiles.h"
+#include "analysis.h"
+#include "fuelmodel.h"
 #include "nmea.h"
 #include "settings.h"
 #include "terrain.h"
@@ -392,6 +395,168 @@ static void testFlightLog() {
     }
 }
 
+// gear profiles: read / write, applied to the settings
+static void testProfiles() {
+    std::vector<GearProfile> v(2);
+    v[0].name = "Reflex";
+    v[0].wingMaker = "Dudek";
+    v[0].wingModel = "Hadron 3";
+    v[0].wingType = "reflex";
+    v[0].trimKmh = 42;
+    v[0].trimMaxKmh = 55;
+    v[0].glideRatio = 8.5f;
+    v[0].glideKmh = 40;
+    v[0].tankL = 14;
+    v[0].fuelLph = 3.8f;
+    v[1].name = "Klasyczne";
+    v[1].wingType = "classic";
+    v[1].trimKmh = 37;
+    CHECK(saveProfiles("/tmp/pn_profiles.ini", v));
+    auto r = loadProfiles("/tmp/pn_profiles.ini");
+    CHECK(r.size() == 2 && r[0].name == "Reflex" && r[0].wingModel == "Hadron 3" && r[1].wingType == "classic");
+    NEAR(r[0].trimMaxKmh, 55, 0.01);
+    NEAR(r[0].fuelLph, 3.8, 0.01);
+    CHECK(findProfile(r, "Klasyczne") == &r[1] && !findProfile(r, "x"));
+    Settings s;
+    applyProfile(r[0], s);
+    CHECK(s.glider == "Dudek Hadron 3");
+    NEAR(s.cruiseKmh, 42, 0.01);
+    NEAR(s.glideRatio, 8.5, 0.01);
+    NEAR(s.tankL, 14, 0.01);
+    // settings keep the active profile and the learned values
+    s.profile = "Reflex";
+    s.fuelSlowLph = 3.6f;
+    s.trimFastKmh = 52;
+    CHECK(s.save("/tmp/pn_set.ini"));
+    Settings s2;
+    CHECK(s2.load("/tmp/pn_set.ini") && s2.profile == "Reflex");
+    NEAR(s2.fuelSlowLph, 3.6, 0.01);
+    NEAR(s2.trimFastKmh, 52, 0.01);
+}
+
+// flight analysis: synthetic flight with a 15 km/h west wind, trimmers closed (40 km/h) and open
+// (52 km/h) in several directions, a climb, circles and an engine-off glide
+static void testAnalysis() {
+    FlightLog l;
+    double lat = 54.0, lon = 18.0, alt = 100;
+    const double we = 15, wn = 0;  // wind blowing towards east (from the west)
+    int t = 0;
+    auto step = [&](double hdgDeg, double air, double vario, int secs) {
+        for (int i = 0; i < secs; i++, t++) {
+            double ve = air * std::sin(hdgDeg * kDeg2Rad) + we, vn = air * std::cos(hdgDeg * kDeg2Rad) + wn;
+            lat += vn / 3.6 / 111195.0;
+            lon += ve / 3.6 / (111195.0 * std::cos(lat * kDeg2Rad));
+            alt += vario;
+            l.pts.push_back({t, (float)lat, (float)lon, (int16_t)std::lround(alt)});
+        }
+    };
+    step(0, 40, 1.5, 240);                         // climb out
+    for (int k = 0; k < 2; k++)                    // 2 circles (40 s each)
+        for (int a = 0; a < 360; a += 9) step(a, 40, 0, 1);
+    const int legs[] = {0, 90, 180, 270, 45, 225, 135, 315};
+    for (int k = 0; k < 8; k++) step(legs[k], k % 2 ? 52 : 40, 0, 180);  // level legs, trimmers closed / open
+    for (int a = 0; a < 360; a += 9) step(a, 40, 0, 1);
+    step(200, 36, -1.3, 240);                      // glide, engine off
+    l.st.durationS = t;
+    FlightAnalysis a = analyzeFlight(l);
+    CHECK(a.ok);
+    NEAR(a.windKmh, 15, 2.5);
+    NEAR(a.windFromDeg, 270, 12);
+    CHECK(a.windCover > 0.8f);
+    NEAR(a.slowKmh, 40, 3);
+    NEAR(a.fastKmh, 52, 3);
+    NEAR(a.fastShare, 0.45, 0.15);
+    NEAR(a.tClimb, 240, 30);
+    NEAR(a.tLevelFast, 720, 80);
+    NEAR(a.tDescent, 240, 30);
+    NEAR(a.climbAvgMs, 1.5, 0.2);
+    NEAR(a.glideKmh, 36, 4);
+    NEAR(a.glideSinkMs, 1.3, 0.2);
+    // too short: nothing
+    FlightLog s;
+    s.pts.assign(l.pts.begin(), l.pts.begin() + 100);
+    s.st.durationS = 99;
+    CHECK(!analyzeFlight(s).ok);
+}
+
+// fuel model: records file and the fits
+static void testFuelModel() {
+    std::remove("/tmp/pn_flights.csv");
+    std::vector<FlightRecord> all;
+    // 6 flights with used = 3.8 l/h * airtime + 0.3 l
+    const float hours[] = {0.5f, 1.8f, 1.0f, 0.7f, 1.5f, 1.2f};
+    for (int i = 0; i < 6; i++) {
+        FlightRecord r;
+        r.date = "2026-11-0" + std::to_string(i + 1);
+        r.time = "10:00";
+        r.igc = "f" + std::to_string(i) + ".igc";
+        r.profile = "Reflex";
+        r.airtimeS = (int)(hours[i] * 3600);
+        r.fuelStartL = 12;
+        r.fuelEndL = 12 - (3.8f * hours[i] + 0.3f);
+        CHECK(appendRecord("/tmp/pn_flights.csv", r));
+        all.push_back(r);
+    }
+    // other profile and a flight without a fuel entry: not used
+    FlightRecord o = all[0];
+    o.profile = "Klasyczne";
+    o.fuelEndL = 0;
+    CHECK(appendRecord("/tmp/pn_flights.csv", o));
+    FlightRecord nf = all[1];
+    nf.fuelEndL = -1;
+    CHECK(appendRecord("/tmp/pn_flights.csv", nf));
+    auto rd = loadRecords("/tmp/pn_flights.csv");
+    CHECK(rd.size() == 8 && rd[0].profile == "Reflex" && rd[6].profile == "Klasyczne" && rd[7].usedL() < 0);
+    FuelModel m = fitFuel(rd, "Reflex", 3.5f);
+    CHECK(m.n == 6 && !m.phases);
+    NEAR(m.A, 3.8, 0.15);
+    NEAR(m.B, 0.3, 0.15);
+    // one flight only: B stays near 0.2 l, A from the rest
+    std::vector<FlightRecord> one(1, all[1]);
+    FuelModel m1 = fitFuel(one, "Reflex", 3.5f);
+    NEAR(m1.B, 0.2, 0.08);
+    NEAR(m1.A, (3.8 * 1.8 + 0.3 - 0.2) / 1.8, 0.1);
+    // no data: the profile's estimate
+    FuelModel m0 = fitFuel(rd, "Nowy", 4.2f);
+    CHECK(m0.n == 0);
+    NEAR(m0.A, 4.2, 0.01);
+    // phases (10 flights): climb 6, level closed 3.5, open 4.5, descent 1 l/h, start 0.3 l
+    std::vector<FlightRecord> ph;
+    for (int i = 0; i < 10; i++) {
+        FlightRecord r;
+        r.profile = "P";
+        FlightAnalysis& a = r.an;
+        a.ok = true;
+        a.tClimb = 300 + 120 * (i % 3);
+        a.tLevelSlow = 1200 + 600 * (i % 4);
+        a.tLevelFast = 300 + 500 * ((i + 1) % 3);
+        a.tDescent = 300 + 60 * (i % 2);
+        a.slowKmh = 40;
+        a.fastKmh = i % 2 ? 52 : 0;
+        r.airtimeS = a.tClimb + a.tLevelSlow + a.tLevelFast + a.tDescent;
+        r.fuelStartL = 14;
+        r.fuelEndL = 14 - (float)(6 * a.tClimb + 3.5 * a.tLevelSlow + 4.5 * a.tLevelFast + 1.0 * a.tDescent) / 3600.f - 0.3f;
+        ph.push_back(r);
+    }
+    FuelModel mp = fitFuel(ph, "P", 3.5f);
+    CHECK(mp.phases && mp.n == 10);
+    NEAR(mp.aSlow, 3.5, 0.5);
+    NEAR(mp.aFast, 4.5, 0.6);
+    CHECK(mp.aClimb > mp.aSlow && mp.aDescent < mp.aSlow);
+    NEAR(mp.slowKmh, 40, 0.1);
+    NEAR(mp.fastKmh, 52, 0.1);
+    CHECK(mp.nTrim == 5);
+    // best return speed: into a 25 km/h headwind the faster trim needs less fuel per km
+    float ls = litresPerKm(3.5f, 40, 25), lf = litresPerKm(4.5f, 52, 25);
+    CHECK(lf < ls);
+    CHECK(litresPerKm(3.5f, 40, 0) < litresPerKm(5.0f, 52, 0));  // no wind: slower is cheaper
+    CHECK(litresPerKm(3.5f, 40, 38) > 1e8f);                     // cannot make headway
+    // delete a record (rewrite)
+    rd.erase(rd.begin() + 2);
+    CHECK(saveRecords("/tmp/pn_flights.csv", rd));
+    CHECK(loadRecords("/tmp/pn_flights.csv").size() == 7);
+}
+
 static void testLoggerAndCup() {
     LogPoint p{2026, 11, 16, 9, 5, 7, 52.5, 20.85, true, 512.4f, 530.f, 520.f};
     CHECK(TrackLogger::igcBRecord(p) == "B0905075230000N02051000EA0051200530");
@@ -510,6 +675,22 @@ static void testFlight() {
     // ETE home with no wind at cruise 40 km/h
     NEAR(n.homeEteS, n.homeDistM / (40 / 3.6), 1);
     NEAR(n.returnNeedL, n.homeEteS / 3600 * 3.6 + 15.0 / 60 * 3.6, 0.01);
+    // learned trimmer speeds / consumption: no wind -> trimmers closed (less fuel per km)
+    s.trimSlowKmh = 38;
+    s.trimFastKmh = 52;
+    s.fuelSlowLph = 3.4f;
+    s.fuelFastLph = 5.0f;
+    fc.update(g, b, t++);
+    CHECK(!n.returnFast);
+    NEAR(n.returnFlowLph, 3.4, 0.01);
+    NEAR(n.homeEteS, n.homeDistM / (38 / 3.6), 1);
+    NEAR(n.returnNeedL, n.homeEteS / 3600 * 3.4 + 15.0 / 60 * 3.6, 0.01);
+    s.fuelFastLph = 4.0f;  // open trimmers now cheaper per km even without wind
+    fc.update(g, b, t++);
+    CHECK(n.returnFast);
+    NEAR(n.homeEteS, n.homeDistM / (52 / 3.6), 1);
+    s.trimSlowKmh = s.trimFastKmh = s.fuelSlowLph = s.fuelFastLph = 0;
+    fc.update(g, b, t++);
     // glide arrival with no wind: alt - dist/LD - elev
     float arr = fc.glideArrival(n.homeLat, n.homeLon, n.homeElev);
     NEAR(arr, n.altMsl - n.homeDistM / s.glideRatio - n.homeElev, 0.5);
@@ -771,6 +952,19 @@ static void testFileXfer() {
         rx.onCtrl("END");
         CHECK(rx.takePending(p) && p.kind == "route" && p.activate && p.replace == (fl == 3));
         CHECK(FileReceiver::install("/tmp/pn_root", p, msg, count) && msg == "route/plan.cup" && count == 1);
+    }
+    // gear profiles: fixed file /profiles.ini, the name = profile to make active
+    {
+        std::string pf = "[Hadron 3 XX]\nwingMaker=Dudek\ntrimKmh=42\n\n[Klasyczne]\ntrimKmh=37\n";
+        std::snprintf(cmd, sizeof cmd, "BEGIN profiles %zu %08x 2 Hadron 3 XX", pf.size(), crc32Update(0, (const uint8_t*)pf.data(), pf.size()));
+        rx.onCtrl(cmd);
+        std::vector<uint8_t> pb(4 + pf.size(), 0);
+        std::memcpy(pb.data() + 4, pf.data(), pf.size());
+        rx.onData(pb.data(), pb.size());
+        rx.onCtrl("END");
+        CHECK(rx.takePending(p) && p.kind == "profiles" && p.activate && p.name == "Hadron 3 XX");
+        CHECK(FileReceiver::install("/tmp/pn_root", p, msg, count) && msg == "profiles.ini" && count == 2);
+        CHECK(loadProfiles("/tmp/pn_root/profiles.ini").size() == 2);
     }
     // path safety
     out.clear();
@@ -1079,6 +1273,9 @@ int main() {
     testAirspace();
     testLoggerAndCup();
     testFlightLog();
+    testProfiles();
+    testAnalysis();
+    testFuelModel();
     testSettings();
     testTerrain();
     testFlight();

@@ -16,6 +16,8 @@ public final class Proto {
     public static final String KIND_ACTIVATIONS = "activations";
     public static final String KIND_WAYPOINTS = "waypoints";
     public static final String KIND_ROUTE = "route";
+    /** /profiles.ini, the name = profile to make active */
+    public static final String KIND_PROFILES = "profiles";
 
     public static final int MAX_FILE_SIZE = 8 * 1024 * 1024;
     public static final String DEVICE_NAME = "ParaNav";

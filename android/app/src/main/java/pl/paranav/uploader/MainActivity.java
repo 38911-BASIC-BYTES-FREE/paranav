@@ -82,6 +82,12 @@ public class MainActivity extends Activity {
         root.addView(button(Tr.t("Moje trasy (edytuj, wyślij, eksportuj)", "My routes (edit, send, export)"),
                 v -> startActivity(new Intent(this, RoutesActivity.class))));
 
+        root.addView(section(Tr.t("Sprzęt", "Gear")));
+        root.addView(text(Tr.t("Skrzydło, masa startowa i napęd – ParaNav uczy się zużycia paliwa osobno dla każdego profilu.",
+                "Wing, take-off mass and engine – ParaNav learns the fuel use separately for every profile."), 13, false));
+        root.addView(button(Tr.t("Profile sprzętu (edytuj, wyślij)", "Gear profiles (edit, send)"),
+                v -> startActivity(new Intent(this, ProfilesActivity.class))));
+
         root.addView(section(Tr.t("Strefy (OpenAir, plik .txt)", "Airspace (OpenAir, .txt file)")));
         replAirspace = check(Tr.t("Zastąp poprzednie strefy", "Replace previous airspace"), true);
         root.addView(replAirspace);

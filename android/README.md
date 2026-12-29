@@ -7,6 +7,7 @@ A simple app (Java, no extra libraries, Android 8.0+) that connects to ParaNav o
 * airspace – an OpenAir `.txt` file chosen on the phone ("Replace previous airspace" option),
 * today's airspace activations – typed in the app (`EPTR12 0800-1500`, UTC),
 * waypoints and route – SeeYou `.cup` files,
+* gear profiles (wing, take-off mass, engine) – edited on the phone and sent as `profiles.ini`, choosing the active profile,
 * and it lists / deletes the files stored on the device,
 * **plans routes on a map** (OpenTopoMap, no external libraries) with the airspace and waypoints shown, and keeps them on the phone ("My routes": edit, send, duplicate, rename, export/import `.cup`).
 

@@ -25,6 +25,13 @@ bool toBool(const std::string& v) { return v == "1" || v == "true" || v == "yes"
     X(fuelFlowLph, FLT)                     \
     X(fuelReserveMin, FLT)                  \
     X(cruiseKmh, FLT)                       \
+    X(tankL, FLT)                           \
+    X(profile, STR)                         \
+    X(circleHint, INT)                      \
+    X(fuelSlowLph, FLT)                     \
+    X(fuelFastLph, FLT)                     \
+    X(trimSlowKmh, FLT)                     \
+    X(trimFastKmh, FLT)                     \
     X(glideRatio, FLT)                      \
     X(glideSpeedKmh, FLT)                   \
     X(glideMarginM, FLT)                    \

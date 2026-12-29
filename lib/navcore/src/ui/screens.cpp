@@ -1604,15 +1604,17 @@ static void drawFuel(Canvas& c, const UiContext& u) {
     card(c, 4, 44, 494, 418);
     card(c, 500, 44, W - 5, 418);
     label(c, 20, 70, TR("ZAPAS CZASU LOTU", "ENDURANCE"));
+    if (!s.profile.empty()) c.text(478, 70, trunc(s.profile, font_s, 200), font_s, BLACK, RIGHT);
     valueUnit(c, 470, 200, fmtDur(n.enduranceMin * 60.f), font_xxl, "h");
     char b[64];
-    std::snprintf(b, sizeof b, TR("%.1f l z %.1f l", "%.1f l of %.1f l"), (double)n.fuelLeftL, (double)s.fuelStartL);
+    std::snprintf(b, sizeof b, TR("%.1f l  (start %.1f l)", "%.1f l  (takeoff %.1f l)"), (double)n.fuelLeftL, (double)s.fuelStartL);
     c.text(20, 262, b, font_m, BLACK);
     // gauge
     c.roundRect(20, 280, 450, 46, 23, BLACK, 3);
-    float frac = s.fuelStartL > 0 ? n.fuelLeftL / s.fuelStartL : 0;
+    const float cap = std::max(s.tankL, s.fuelStartL);  // gauge = the tank
+    float frac = cap > 0 ? n.fuelLeftL / cap : 0;
     c.fillRoundRect(26, 286, (int)(438 * std::max(0.f, std::min(1.f, frac))), 34, 17, BLACK);
-    float resFrac = s.fuelStartL > 0 ? (s.fuelReserveMin / 60.f * s.fuelFlowLph) / s.fuelStartL : 0;
+    float resFrac = cap > 0 ? (s.fuelReserveMin / 60.f * s.fuelFlowLph) / cap : 0;
     int rx = 26 + (int)(438 * std::min(1.f, resFrac));
     c.vline(rx, 272, 62, BLACK);
     c.vline(rx + 1, 272, 62, BLACK);
@@ -1628,11 +1630,19 @@ static void drawFuel(Canvas& c, const UiContext& u) {
         c.hline(X, y + 16, W - X - 22, BLACK);
     };
     std::snprintf(b, sizeof b, "%.1f l/h", (double)s.fuelFlowLph);
-    row(84, TR("Zużycie", "Fuel flow"), b);
+    std::string flowLab = TR("Zużycie", "Fuel flow");
+    if (u.fuel && u.fuel->n > 0) {
+        char l[48];
+        std::snprintf(l, sizeof l, TR("Zużycie (z %d lot.)", "Fuel flow (%d flights)"), u.fuel->n);
+        flowLab = l;
+    }
+    row(84, flowLab.c_str(), b);
     std::snprintf(b, sizeof b, "%d min", (int)s.fuelReserveMin);
     row(140, TR("Rezerwa", "Reserve"), b);
-    std::snprintf(b, sizeof b, "%d km/h", (int)s.cruiseKmh);
-    row(196, TR("Prędkość przelotowa", "Cruise speed"), b);
+    // return speed: trimmers open when that needs less fuel (learned speeds / consumption)
+    float rv = n.returnFast ? s.trimFastKmh : (s.trimSlowKmh > 10 ? s.trimSlowKmh : s.cruiseKmh);
+    std::snprintf(b, sizeof b, "%d km/h", (int)std::lround(rv));
+    row(196, n.returnFast ? TR("Powrót, trymery otw.", "Return, trims open") : TR("Prędkość powrotu", "Return speed"), b);
     std::snprintf(b, sizeof b, "%.1f l", (double)n.returnNeedL);
     row(252, TR("Paliwo na powrót + rez.", "Fuel to home + res."), n.homeSet ? b : "––");
     row(308, TR("Czas powrotu", "Time to home"), n.homeSet ? fmtDur(n.homeEteS) : "––");
@@ -1646,8 +1656,7 @@ static void drawFuel(Canvas& c, const UiContext& u) {
         }
     }
     // touch buttons
-    const char* labels[4] = {"–0.5 l", "+0.5 l", "", ""};
-    std::string full = "TANK " + std::to_string((int)std::lround(s.fuelStartL)) + " l";
+    const char* labels[4] = {"–0.1 l", "+0.1 l", "", ""};
     for (int i = 0; i < 4; i++) {
         // rounded button with a 4 px "shadow" (looks pressable); ENGINE OFF is shown filled black
         int x = i * 240 + 4;
@@ -1660,7 +1669,11 @@ static void drawFuel(Canvas& c, const UiContext& u) {
             c.fillRoundRect(x + 2, 428, 222, 102, 16, WHITE);
             c.roundRect(x + 2, 428, 222, 102, 16, BLACK, 3);
         }
-        c.text(x + 113, 488, t, i < 2 ? font_m : font_sb, on ? WHITE : BLACK, CENTER);
+        c.text(x + 113, i == 2 ? 476 : 488, t, i < 2 ? font_m : font_sb, on ? WHITE : BLACK, CENTER);
+        if (i == 2) {
+            std::snprintf(b, sizeof b, "%.1f l", (double)s.tankL);
+            c.text(x + 113, 508, b, font_s, BLACK, CENTER);
+        }
     }
 }
 
@@ -1824,7 +1837,8 @@ void drawAlertBanner(Canvas& c, const UiContext& u, int id) {
     c.text(30, 140, trunc(a.detail, font_sb, asp ? 900 : 760), font_sb, WHITE);
     if (!asp) {
         c.text(W - 30, 92, TR("KLAWISZ", "KEY"), font_sb, WHITE, RIGHT);
-        c.text(W - 30, 130, TR("= potwierdź", "= acknowledge"), font_sb, WHITE, RIGHT);
+        c.text(W - 30, 130, id == nav::AL_CIRCLE_HINT ? TR("= nie teraz", "= not now") : TR("= potwierdź", "= acknowledge"), font_sb,
+               WHITE, RIGHT);
         return;
     }
     // [ LEAD ME OUT ]  [ IGNORE ]
@@ -2032,32 +2046,117 @@ void drawRouteCheck(Canvas& c, const UiContext& u, const std::string& routeName,
     c.text(W / 2, 522, TR("Dotknij ekranu lub naciśnij przycisk, aby zamknąć", "Tap the screen or press a key to close"), font_s, BLACK, CENTER);
 }
 
-void drawSummary(Canvas& c, const UiContext& u) {
+// tank question geometry (right card of the summary)
+static constexpr int kSqX = 486, kSqW = W - 10 - kSqX;  // card
+static constexpr int kSqBY = 318, kSqBH = 64;            // -1 / -0.1 / +0.1 / +1
+static constexpr int kSqKY = 398, kSqKH = 86;            // SKIP / SAVE
+
+SummaryButton summaryButtonAt(int x, int y) {
+    if (x < kSqX + 10 || x > kSqX + kSqW - 10) return SB_NONE;
+    if (y >= kSqBY && y < kSqBY + kSqBH) {
+        int i = (x - kSqX - 10) * 4 / (kSqW - 20);
+        return (SummaryButton)(SB_M1 + std::max(0, std::min(3, i)));
+    }
+    if (y >= kSqKY && y < kSqKY + kSqKH) return x < kSqX + kSqW / 2 ? SB_SKIP : SB_SAVE;
+    return SB_NONE;
+}
+
+void drawSummary(Canvas& c, const UiContext& u, const FuelAsk* ask) {
     const auto& f = u.fc->lastFlight;
     c.clear(WHITE);
     drawStatusBar(c, SCR_FLIGHT, u, TR("PODSUMOWANIE", "SUMMARY"));
-    c.text(W / 2, 100, TR("LOT ZAKOŃCZONY", "FLIGHT COMPLETED"), font_l, BLACK, CENTER);
-    card(c, 100, 130, W - 101, 446);
     char b[64];
-    int y = 180;
+    const bool q = ask && ask->active;
+    // stats: whole width, or the left card next to the tank question
+    const int x0 = q ? 10 : 100, x1 = q ? kSqX - 8 : W - 101;
+    c.text(q ? (x0 + x1) / 2 : W / 2, q ? 88 : 100, TR("LOT ZAKOŃCZONY", "FLIGHT COMPLETED"), q ? font_m : font_l, BLACK, CENTER);
+    card(c, x0, q ? 110 : 130, x1, q ? H - 10 : 446);
+    int y = q ? 156 : 180;
     auto row = [&](const char* l, const std::string& v) {
-        c.text(130, y, l, font_sb, BLACK);
-        c.text(830, y, v, font_m, BLACK, RIGHT);
-        y += 46;
+        const Font& vf = q ? font_sb : font_m;
+        int vw = Canvas::textWidth(v.c_str(), vf);
+        const int lx = q ? x0 + 22 : 130, vx = q ? x1 - 20 : 830;
+        c.text(lx, y, trunc(l, q ? font_s : font_sb, vx - lx - vw - 16), q ? font_s : font_sb, BLACK);
+        c.text(vx, y, v, vf, BLACK, RIGHT);
+        y += q ? 50 : 46;
     };
     row(TR("Czas lotu", "Flight time"), fmtDur((float)f.durationS));
     std::snprintf(b, sizeof b, "%d m", (int)std::lround(f.maxAlt));
     row(TR("Maks. wysokość", "Max altitude"), b);
     std::snprintf(b, sizeof b, "%+.1f / %+.1f m/s", (double)f.maxClimb, (double)f.maxSink);
-    row(TR("Maks. wznoszenie / opadanie", "Max climb / sink"), b);
+    row(q ? TR("Wznosz. / opad. maks.", "Max climb / sink") : TR("Maks. wznoszenie / opadanie", "Max climb / sink"), b);
     std::snprintf(b, sizeof b, "%.1f km", (double)f.distKm);
     row(TR("Przebyta trasa", "Distance flown"), b);
     std::snprintf(b, sizeof b, "%.1f km", (double)f.maxDistHomeKm);
-    row(TR("Maks. odległość od startu", "Max distance from takeoff"), b);
+    row(q ? TR("Maks. od startu", "Max from takeoff") : TR("Maks. odległość od startu", "Max distance from takeoff"), b);
     std::snprintf(b, sizeof b, "%.1f l", (double)f.fuelUsedL);
     row(TR("Zużyte paliwo (szac.)", "Fuel used (est.)"), b);
-    if (u.sys && !u.sys->logFile.empty()) c.text(W / 2, 486, u.sys->logFile, font_s, BLACK, CENTER);
-    c.text(W / 2, 524, TR("Naciśnij klawisz, aby wrócić", "Press a key to return"), font_s, BLACK, CENTER);
+    if (!q) {
+        if (u.sys && !u.sys->logFile.empty()) c.text(W / 2, 486, u.sys->logFile, font_s, BLACK, CENTER);
+        c.text(W / 2, 524, TR("Naciśnij klawisz, aby wrócić", "Press a key to return"), font_s, BLACK, CENTER);
+        return;
+    }
+    if (u.sys && !u.sys->logFile.empty()) {
+        std::string lf = u.sys->logFile.substr(u.sys->logFile.find_last_of('/') + 1);
+        c.text(x0 + 22, H - 26, trunc(lf, font_s, x1 - x0 - 44), font_s, BLACK);
+    }
+    // ---- tank question
+    c.fillRoundRect(kSqX, 50, kSqW, H - 60, kCardR + 4, BLACK);
+    const int cx = kSqX + kSqW / 2;
+    c.text(cx, 96, TR("ILE ZOSTAŁO W BAKU?", "FUEL LEFT IN THE TANK?"), font_m, WHITE, CENTER);
+    std::snprintf(b, sizeof b, "%.1f", (double)ask->value);
+    int vw = Canvas::textWidth(b, font_xl);
+    c.text(cx - 20, 204, b, font_xl, WHITE, CENTER);
+    c.text(cx - 20 + vw / 2 + 10, 204, "l", font_l, WHITE);
+    std::snprintf(b, sizeof b, TR("szacunek %.1f l  ·  na starcie %.1f l", "estimate %.1f l  ·  at takeoff %.1f l"), (double)ask->est,
+                  (double)ask->startL);
+    c.text(cx, 250, trunc(b, font_s, kSqW - 30), font_s, WHITE, CENTER);
+    // used / rate preview
+    float used = ask->startL - ask->value, h = f.durationS / 3600.f;
+    if (h > 0.05f && used > 0) std::snprintf(b, sizeof b, TR("zużyto %.1f l  =  %.1f l/h", "used %.1f l  =  %.1f l/h"), (double)used, (double)(used / h));
+    else std::snprintf(b, sizeof b, "%s", TR("odczytaj poziom ze skali zbiornika", "read the level on the tank scale"));
+    c.text(cx, 290, trunc(b, font_sb, kSqW - 30), font_sb, WHITE, CENTER);
+    static const char* steps[4] = {"–1", "–0.1", "+0.1", "+1"};
+    const int bw = (kSqW - 20) / 4;
+    for (int i = 0; i < 4; i++) {
+        int x = kSqX + 10 + i * bw;
+        c.fillRoundRect(x + 4, kSqBY, bw - 8, kSqBH, 14, WHITE);
+        c.text(x + bw / 2, kSqBY + 44, steps[i], font_m, BLACK, CENTER);
+    }
+    const int hw = (kSqW - 20) / 2;
+    c.roundRect(kSqX + 14, kSqKY, hw - 8, kSqKH, 18, WHITE, 3);
+    c.text(kSqX + 14 + (hw - 8) / 2, kSqKY + 44, TR("POMIŃ", "SKIP"), font_m, WHITE, CENTER);
+    c.text(kSqX + 14 + (hw - 8) / 2, kSqKY + 74, TR("BOOT długo", "BOOT long"), font_s, WHITE, CENTER);
+    c.fillRoundRect(kSqX + 10 + hw + 4, kSqKY, hw - 8, kSqKH, 18, WHITE);
+    c.text(kSqX + 10 + hw + 4 + (hw - 8) / 2, kSqKY + 44, TR("ZAPISZ", "SAVE"), font_m, BLACK, CENTER);
+    c.text(kSqX + 10 + hw + 4 + (hw - 8) / 2, kSqKY + 74, TR("KLAWISZ długo", "KEY long"), font_s, BLACK, CENTER);
+    c.text(cx, H - 22, TR("KLAWISZ +0.1 l  ·  BOOT –0.1 l", "KEY +0.1 l  ·  BOOT –0.1 l"), font_s, WHITE, CENTER);
+}
+
+// ------------------------------------------------------------------ yes / no card
+static constexpr int kYnY = 120, kYnH = 300;
+
+int yesNoButtonAt(int x, int y) {
+    if (y < kYnY + kYnH - 100 || y >= kYnY + kYnH) return -1;
+    return x >= W / 2 ? 1 : 0;
+}
+
+void drawYesNo(Canvas& c, const UiContext& u, const std::string& title, const std::string& line1, const std::string& line2,
+               const char* no, const char* yes) {
+    c.clear(WHITE);
+    drawStatusBar(c, SCR_FUEL, u, TR("PALIWO", "FUEL"));
+    const int x0 = 80, w = W - 160;
+    c.fillRoundRect(x0, kYnY, w, kYnH, kCardR + 4, BLACK);
+    c.text(W / 2, kYnY + 60, trunc(title, font_l, w - 40), font_l, WHITE, CENTER);
+    c.text(W / 2, kYnY + 112, trunc(line1, font_m, w - 40), font_m, WHITE, CENTER);
+    c.text(W / 2, kYnY + 150, trunc(line2, font_s, w - 40), font_s, WHITE, CENTER);
+    const int by = kYnY + kYnH - 92, hw = w / 2 - 30;
+    c.roundRect(x0 + 20, by, hw, 72, 18, WHITE, 3);
+    c.text(x0 + 20 + hw / 2, by + 38, no, font_m, WHITE, CENTER);
+    c.text(x0 + 20 + hw / 2, by + 64, TR("KLAWISZ", "KEY"), font_s, WHITE, CENTER);
+    c.fillRoundRect(W / 2 + 10, by, hw, 72, 18, WHITE);
+    c.text(W / 2 + 10 + hw / 2, by + 38, yes, font_m, BLACK, CENTER);
+    c.text(W / 2 + 10 + hw / 2, by + 64, "BOOT", font_s, BLACK, CENTER);
 }
 
 void drawTransferBanner(Canvas& c, const UiContext& u) {
@@ -2123,6 +2222,7 @@ constexpr int FBW = 70, FBH = 56;               // map buttons (right edge)
 constexpr int FBX = W - FBW - 8;
 constexpr int FBY[3] = {FMY + 8, FMY + 8 + FBH + 8, FMY + 8 + 2 * (FBH + 8)};
 constexpr int FKY = H - 64, FKH = 56;           // panel buttons: DELETE / CLOSE
+constexpr int FTY = 92, FTH = 40;               // panel tabs: FLIGHT / ANALYSIS
 constexpr int FDY = 150, FDH = 240;             // delete confirmation card
 constexpr int kFvMinZ = 5, kFvMaxZ = 14;
 
@@ -2212,6 +2312,12 @@ FlightViewAction flightViewTap(FlightView& v, int x, int y) {
         return FV_NONE;
     }
     if (x < FPW) {
+        if (y >= FTY - 6 && y < FTY + FTH + 6) {  // tabs
+            bool an = x >= FPW / 2;
+            if (an == v.showAnalysis) return FV_NONE;
+            v.showAnalysis = an;
+            return FV_REDRAW;
+        }
         if (y >= FKY && y < FKY + FKH) {
             if (x < FPW / 2) {
                 v.askDelete = true;
@@ -2457,43 +2563,104 @@ void drawFlightView(Canvas& c, const UiContext& u, const FlightView& v) {
     c.fillRect(0, 0, FPW, H, WHITE);
     drawStatusBar(c, SCR_SYSTEM, u, TR("ZAPISANY LOT", "SAVED FLIGHT"));
     card(c, 4, 44, FPW - 6, H - 5);
-    std::snprintf(b, sizeof b, "%02d.%02d.%04d", l.day, l.month, l.year);
-    c.text(18, 84, b, font_m, BLACK);
-    std::string tt = fvClock(fvLocal(u, l.startSec)) + " – " + fvClock(fvLocal(u, l.startSec + st.durationS));
-    c.text(18, 114, tt, font_sb, BLACK);
-    int y = 150;
+    std::snprintf(b, sizeof b, "%02d.%02d.%02d", l.day, l.month, l.year % 100);
+    c.text(18, 78, b, font_s, BLACK);
+    std::string tt = fvClock(fvLocal(u, l.startSec)) + "–" + fvClock(fvLocal(u, l.startSec + st.durationS));
+    c.text(FPW - 20, 78, tt, font_s, BLACK, RIGHT);
+    // tabs: FLIGHT | ANALYSIS
+    {
+        const int tw = (FPW - 36) / 2;
+        for (int i = 0; i < 2; i++) {
+            bool on = (i == 1) == v.showAnalysis;
+            int x = 16 + i * (tw + 4);
+            if (on) c.fillRoundRect(x, FTY, tw, FTH, 12, BLACK);
+            else c.roundRect(x, FTY, tw, FTH, 12, BLACK, 2);
+            c.text(x + tw / 2, FTY + 28, i ? TR("ANALIZA", "ANALYSIS") : TR("LOT", "FLIGHT"), font_s, on ? WHITE : BLACK, CENTER);
+        }
+    }
+    int y = FTY + FTH + 34;
     auto row = [&](const char* lab, const std::string& val) {
         int vw = Canvas::textWidth(val.c_str(), font_sb);
         c.text(18, y, trunc(lab, font_s, FPW - 38 - vw - 12), font_s, BLACK);
         c.text(FPW - 20, y, val, font_sb, BLACK, RIGHT);
-        y += 31;
+        y += 30;
     };
-    row(TR("Czas lotu", "Airtime"), fmtDur((float)st.durationS) + " h");
-    std::snprintf(b, sizeof b, "%.1f km", (double)st.distKm);
-    row(TR("Ślad", "Track length"), b);
-    std::snprintf(b, sizeof b, "%d km/h", (int)std::lround(st.avgSpeedKmh));
-    row(TR("Prędkość śr.", "Avg speed"), b);
-    std::snprintf(b, sizeof b, "%d m", (int)std::lround(st.maxAlt - st.takeoffAlt));
-    row(TR("Przewyższenie", "Max gain"), b);
-    c.hline(18, y - 18, FPW - 38, BLACK);
-    c.text(18, y + 4, TR("MAKSYMALNIE", "MAXIMUM"), font_s, BLACK);
-    y += 34;
-    std::snprintf(b, sizeof b, "%d m", (int)std::lround(st.maxAlt));
-    row(TR("wysokość", "altitude"), b);
-    std::snprintf(b, sizeof b, "%.1f km", (double)st.maxDistKm);
-    row(TR("od startu", "from takeoff"), b);
-    std::snprintf(b, sizeof b, "%+.1f m/s", (double)st.maxClimb);
-    row(TR("wznoszenie", "climb"), b);
-    std::snprintf(b, sizeof b, "%+.1f m/s", (double)st.maxSink);
-    row(TR("opadanie", "sink"), b);
-    std::snprintf(b, sizeof b, "%d km/h", (int)std::lround(st.maxSpeedKmh));
-    row(TR("prędkość", "speed"), b);
-    // one note line: skipped broken records (more important) or altitude source
-    if (st.rejected > 0) {
-        std::snprintf(b, sizeof b, TR("pominięto błędne odczyty: %d", "bad readings skipped: %d"), st.rejected);
-        c.text(18, y - 4, trunc(b, font_s, FPW - 38), font_s, BLACK);
-    } else if (!l.baro) {
-        c.text(18, y - 4, trunc(TR("wysokość z GPS (bez barometru)", "GPS altitude (no barometer)"), font_s, FPW - 38), font_s, BLACK);
+    auto head = [&](const char* t) {
+        c.hline(18, y - 20, FPW - 38, BLACK);
+        c.text(18, y + 2, t, font_s, BLACK);
+        y += 30;
+    };
+    if (!v.showAnalysis) {
+        row(TR("Czas lotu", "Airtime"), fmtDur((float)st.durationS) + " h");
+        std::snprintf(b, sizeof b, "%.1f km", (double)st.distKm);
+        row(TR("Ślad", "Track length"), b);
+        std::snprintf(b, sizeof b, "%d km/h", (int)std::lround(st.avgSpeedKmh));
+        row(TR("Prędkość śr.", "Avg speed"), b);
+        std::snprintf(b, sizeof b, "%d m", (int)std::lround(st.maxAlt - st.takeoffAlt));
+        row(TR("Przewyższenie", "Max gain"), b);
+        head(TR("MAKSYMALNIE", "MAXIMUM"));
+        std::snprintf(b, sizeof b, "%d m", (int)std::lround(st.maxAlt));
+        row(TR("wysokość", "altitude"), b);
+        std::snprintf(b, sizeof b, "%.1f km", (double)st.maxDistKm);
+        row(TR("od startu", "from takeoff"), b);
+        std::snprintf(b, sizeof b, "%+.1f m/s", (double)st.maxClimb);
+        row(TR("wznoszenie", "climb"), b);
+        std::snprintf(b, sizeof b, "%+.1f m/s", (double)st.maxSink);
+        row(TR("opadanie", "sink"), b);
+        std::snprintf(b, sizeof b, "%d km/h", (int)std::lround(st.maxSpeedKmh));
+        row(TR("prędkość", "speed"), b);
+        // one note line: skipped broken records (more important) or altitude source
+        if (st.rejected > 0) {
+            std::snprintf(b, sizeof b, TR("pominięto błędne odczyty: %d", "bad readings skipped: %d"), st.rejected);
+            c.text(18, y - 6, trunc(b, font_s, FPW - 38), font_s, BLACK);
+        } else if (!l.baro) {
+            c.text(18, y - 6, trunc(TR("wysokość z GPS (bez barometru)", "GPS altitude (no barometer)"), font_s, FPW - 38), font_s, BLACK);
+        }
+    } else if (!v.an.ok) {
+        c.text(18, y, TR("Za krótki lot", "Flight too short"), font_sb, BLACK);
+        c.text(18, y + 30, TR("do analizy.", "to analyse."), font_sb, BLACK);
+    } else {
+        const nav::FlightAnalysis& a = v.an;
+        auto dur = [](int sec) {  // "25 min" / "1:05 h"
+            char t[16];
+            int m = (sec + 30) / 60;
+            if (m < 60) std::snprintf(t, sizeof t, "%d min", m);
+            else std::snprintf(t, sizeof t, "%d:%02d h", m / 60, m % 60);
+            return std::string(t);
+        };
+        if (a.windCover > 0.05f) {
+            static const char* dirs[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+            int d = (int)std::lround(a.windFromDeg / 45.f) % 8;
+            std::snprintf(b, sizeof b, "%d km/h %s", (int)std::lround(a.windKmh), dirs[d]);
+            row(TR("Wiatr śr.", "Avg wind"), b);
+        } else {
+            row(TR("Wiatr", "Wind"), TR("brak kółek", "no circles"));
+        }
+        head(TR("PRĘDKOŚĆ, TRYMERY", "AIRSPEED, TRIMMERS"));
+        if (a.fastKmh > 0) {
+            std::snprintf(b, sizeof b, "%d km/h", (int)std::lround(a.slowKmh));
+            row(TR("zamknięte", "closed"), b);
+            std::snprintf(b, sizeof b, "%d km/h", (int)std::lround(a.fastKmh));
+            row(TR("otwarte", "open"), b);
+        } else {
+            std::snprintf(b, sizeof b, "%d km/h", (int)std::lround(a.levelKmh));
+            row(TR("lot poziomy", "level flight"), a.levelKmh > 0 ? b : "––");
+        }
+        head(TR("FAZY LOTU", "FLIGHT PHASES"));
+        row(TR("wznoszenie", "climb"), a.tClimb ? dur(a.tClimb) : "––");
+        row(TR("poziomo", "level"), dur(a.tLevelSlow + a.tLevelFast));
+        if (a.glideKmh > 0 && a.glideSinkMs > 0.1f) {
+            std::snprintf(b, sizeof b, "%d km/h", (int)std::lround(a.glideKmh));
+            row(TR("szybowanie", "glide"), b);
+            std::snprintf(b, sizeof b, "%.1f m/s", (double)a.glideSinkMs);
+            row(TR("opadanie", "sink"), b);
+        } else {
+            row(TR("opadanie", "descent"), dur(a.tDescent));
+        }
+        if (v.fuelUsedL > 0 && st.durationS > 60) {
+            std::snprintf(b, sizeof b, "%.1f l  %.1f l/h", (double)v.fuelUsedL, (double)(v.fuelUsedL / (st.durationS / 3600.f)));
+            row(TR("paliwo", "fuel"), b);
+        }
     }
     // [ DELETE ] [ CLOSE ]
     const int bw = FPW / 2 - 20;

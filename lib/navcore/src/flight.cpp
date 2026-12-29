@@ -283,7 +283,18 @@ void FlightComputer::navigation() {
     if (st_.homeSet && st_.fix) {
         st_.homeDistM = (float)distanceM({st_.lat, st_.lon}, {st_.homeLat, st_.homeLon});
         st_.homeBrg = (float)bearingDeg({st_.lat, st_.lon}, {st_.homeLat, st_.homeLon});
-        float vg = groundSpeedAlong(st_.homeBrg, set_.cruiseKmh);
+        // return speed: trimmers closed, or open when that needs less fuel per km (strong headwind);
+        // learned consumption per setting when known
+        float vaS = set_.trimSlowKmh > 10 ? set_.trimSlowKmh : set_.cruiseKmh;
+        float flS = set_.fuelSlowLph > 0.5f ? set_.fuelSlowLph : set_.fuelFlowLph;
+        float vg = groundSpeedAlong(st_.homeBrg, vaS), flow = flS;
+        st_.returnFast = false;
+        if (set_.trimFastKmh > vaS + 3 && set_.fuelFastLph > 0.5f) {
+            float vgF = groundSpeedAlong(st_.homeBrg, set_.trimFastKmh);
+            float lS = vg > 3 ? flS / vg : 1e9f, lF = vgF > 3 ? set_.fuelFastLph / vgF : 1e9f;
+            if (lF < lS * 0.97f) vg = vgF, flow = set_.fuelFastLph, st_.returnFast = true;
+        }
+        st_.returnFlowLph = flow;
         st_.homeEteS = vg > 3 ? st_.homeDistM / (vg / 3.6f) : -1;
         st_.homeArrivalAgl = glideArrival(st_.homeLat, st_.homeLon, st_.homeElev);
         st_.homeReachable = !std::isnan(st_.homeArrivalAgl) && st_.homeArrivalAgl >= set_.glideMarginM;
@@ -375,7 +386,8 @@ void FlightComputer::fuel(float dt) {
     st_.enduranceMin = st_.fuelLeftL / flow * 60.f;
     float eteH = (st_.homeSet && st_.homeEteS > 0) ? st_.homeEteS / 3600.f : 0;
     if (st_.homeSet && st_.homeEteS < 0 && st_.homeDistM > 500) eteH = 99;  // cannot make headway home
-    st_.returnNeedL = eteH * flow + set_.fuelReserveMin / 60.f * flow;
+    float rflow = st_.returnFlowLph > 0.1f ? st_.returnFlowLph : flow;
+    st_.returnNeedL = eteH * rflow + set_.fuelReserveMin / 60.f * flow;
     st_.returnMarginMin = (st_.fuelLeftL - st_.returnNeedL) / flow * 60.f;
 }
 

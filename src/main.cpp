@@ -30,6 +30,9 @@
 #include "diag.h"
 #include "flight.h"
 #include "flightlog.h"
+#include "analysis.h"
+#include "fuelmodel.h"
+#include "profiles.h"
 #include "gps.h"
 #include "logger.h"
 #include "ms5611.h"
@@ -78,6 +81,15 @@ static ui::Menu menu;
 static ui::ScreenId screen = ui::SCR_FLIGHT;
 static bool showSummary = false;
 static void shutdownDevice();
+
+// ---- gear profiles (/profiles.ini) and the fuel model learned from logs/flights.csv
+static std::vector<GearProfile> profiles;
+static FuelModel fuelModel;
+static ui::FuelAsk fuelAsk;          // "how much is left in the tank?" on the summary after landing
+static std::string fuelAskIgc;       // the flight it belongs to
+static float proposeLph = 0;         // learned consumption offered to the pilot (first 3 flights of a profile)
+static constexpr int kProposeFlights = 3;
+static void refitFuel();
 
 // ---- USB power: question "navigation / charging / files" and the charging mode
 // Asked after a power-on with USB connected (default: charging) or when USB is plugged in on
@@ -352,6 +364,10 @@ static void loadDataImpl() {
     terrain.setDir(PATH_TERRAIN);
     sys.terrainTiles = terrain.countTiles();
 
+    profiles = loadProfiles(PATH_PROFILES);
+    if (const GearProfile* gp = findProfile(profiles, settings.profile)) applyProfile(*gp, settings);
+    refitFuel();
+
     topo.setDir(diag::boot().safeMode ? "/nonexistent" : PATH_MAPS);  // safe mode: no maps
     sys.topoAreas = topo.scan();
     if (topo.errors()) sys.loadErrors.push_back(TR("Mapy: ", "Maps: ") + topo.lastError());
@@ -360,6 +376,30 @@ static void loadDataImpl() {
 
 static void saveSettings() {
     if (sys.sdOk) settings.save(PATH_CONFIG);
+}
+
+// Fuel model of the active profile from logs/flights.csv; learned trim speeds and per-setting
+// consumption go to the settings (the flight computer uses them for the return).
+static void refitFuel() {
+    std::vector<FlightRecord> recs = sys.sdOk ? loadRecords(PATH_FLIGHTS) : std::vector<FlightRecord>();
+    const GearProfile* gp = findProfile(profiles, settings.profile);
+    fuelModel = fitFuel(recs, settings.profile, gp ? gp->fuelLph : settings.fuelFlowLph);
+    settings.trimSlowKmh = fuelModel.slowKmh > 10 ? fuelModel.slowKmh : 0;
+    settings.trimFastKmh = fuelModel.nTrim >= 2 && fuelModel.fastKmh > settings.trimSlowKmh + 3 ? fuelModel.fastKmh : 0;
+    settings.fuelSlowLph = fuelModel.phases ? fuelModel.aSlow : 0;
+    settings.fuelFastLph = fuelModel.phases && settings.trimFastKmh > 0 ? fuelModel.aFast : 0;
+}
+
+// Make a gear profile the active one: wing, speeds, tank; consumption = learned or the profile's
+static void selectProfile(const std::string& name) {
+    const GearProfile* gp = findProfile(profiles, name);
+    if (!gp) return;
+    settings.profile = name;
+    applyProfile(*gp, settings);
+    refitFuel();
+    settings.fuelFlowLph = fuelModel.n > 0 ? fuelModel.A : gp->fuelLph;
+    settings.fuelStartL = std::min(settings.fuelStartL, settings.tankL);
+    saveSettings();
 }
 
 // Make a route file the active route (remembered in config.ini)
@@ -592,18 +632,92 @@ __attribute__((noinline)) static ui::MenuItem menuLot() {
     return M::sub(TR("Lot", "Flight"), std::move(lot));
 }
 
+// one flight record (Menu > Fuel > Fuel records): details + delete
+static ui::MenuItem fuelRecordItem(const FlightRecord& r, int idx) {
+    using M = ui::MenuItem;
+    char l[64], v[24];
+    snprintf(l, sizeof l, "%s %s  %d:%02d h", r.date.size() >= 10 ? (r.date.substr(8, 2) + "." + r.date.substr(5, 2)).c_str() : r.date.c_str(),
+             r.time.c_str(), r.airtimeS / 3600, (r.airtimeS / 60) % 60);
+    float u = r.usedL();
+    if (u > 0) snprintf(v, sizeof v, "%.1f l", (double)u);
+    else snprintf(v, sizeof v, "–");
+    std::string val = v;
+    char t[400];
+    float h = r.airtimeS / 3600.f;
+    if (u > 0)
+        snprintf(t, sizeof t, TR("Profil: %s\nPaliwo: %.1f l przed startem, %.1f l po locie\nZużyto %.1f l w %d:%02d h = %.1f l/h\nPlik: %s",
+                                 "Profile: %s\nFuel: %.1f l before takeoff, %.1f l after the flight\nUsed %.1f l in %d:%02d h = %.1f l/h\nFile: %s"),
+                 r.profile.empty() ? "–" : r.profile.c_str(), (double)r.fuelStartL, (double)r.fuelEndL, (double)u, r.airtimeS / 3600,
+                 (r.airtimeS / 60) % 60, h > 0 ? (double)(u / h) : 0.0, r.igc.c_str());
+    else
+        snprintf(t, sizeof t, TR("Profil: %s\nBez odczytu paliwa po locie (pominięty).\nPlik: %s", "Profile: %s\nNo fuel reading after the flight (skipped).\nFile: %s"),
+                 r.profile.empty() ? "–" : r.profile.c_str(), r.igc.c_str());
+    std::vector<M> sub;
+    sub.push_back(M::page(TR("Szczegóły", "Details"), t));
+    std::string key = r.date + r.time + r.igc;
+    sub.push_back(M::act(TR("Usuń ten pomiar", "Delete this record"), [key, idx] {
+        auto recs = loadRecords(PATH_FLIGHTS);
+        bool ok = false;
+        if (idx >= 0 && idx < (int)recs.size() && recs[idx].date + recs[idx].time + recs[idx].igc == key) {
+            recs.erase(recs.begin() + idx);
+            ok = saveRecords(PATH_FLIGHTS, recs);
+        }
+        if (ok) {
+            refitFuel();
+            if (fuelModel.n > 0) settings.fuelFlowLph = fuelModel.A;
+            saveSettings();
+        }
+        showMessage(ok ? TR("Pomiar usunięty", "Record deleted") : TR("Nie udało się usunąć", "Could not delete"),
+                    TR("model zużycia przeliczony", "fuel model recalculated"), 1500);
+    }, true));
+    M it = M::sub(l, std::move(sub));
+    it.value = [val] { return val; };
+    return it;
+}
+
 __attribute__((noinline)) static ui::MenuItem menuFuel() {
     using M = ui::MenuItem;
     std::vector<M> fuel;
-    fuel.push_back(M::num(TR("Paliwo na starcie", "Fuel at takeoff"), [] { return settings.fuelStartL; }, [](float v) { settings.fuelStartL = v; }, 0, 40,
-               0.5f, 1, "l"));
+    // gear profile
+    {
+        std::vector<M> pr;
+        for (const auto& g : profiles) {
+            std::string name = g.name;
+            M it = M::act(name, [name] { selectProfile(name); }, true);
+            it.value = [name] { return settings.profile == name ? std::string(TR("aktywny", "active")) : std::string(); };
+            pr.push_back(std::move(it));
+        }
+        pr.push_back(M::page(TR("Jak dodać profil?", "How to add a profile?"),
+                             TR("Profil to zestaw: skrzydło, masa startowa i napęd. Profile tworzysz w aplikacji ParaNav na telefonie (Profile sprzętu) i wysyłasz na urządzenie, albo edytujesz plik profiles.ini na karcie SD.\nParaNav uczy się zużycia paliwa i prędkości trymerów osobno dla każdego profilu.",
+                                "A profile is a set: wing, take-off mass and engine. Create profiles in the ParaNav phone app (Gear profiles) and send them to the device, or edit profiles.ini on the SD card.\nParaNav learns the fuel use and trimmer speeds separately for every profile.")));
+        M p = M::sub(TR("Profil sprzętu", "Gear profile"), std::move(pr));
+        p.value = [] { return settings.profile.empty() ? std::string("–") : settings.profile; };
+        fuel.push_back(std::move(p));
+    }
+    fuel.push_back(M::num(TR("Paliwo w baku", "Fuel in the tank"), [] { return settings.fuelStartL; }, [](float v) { settings.fuelStartL = v; fc.refuel(v); }, 0, 40,
+               0.1f, 1, "l"));
+    fuel.push_back(M::act(TR("Zatankowano do pełna", "Refuelled (full tank)"), [] { fc.refuel(settings.tankL); }, true));
     fuel.push_back(M::num(TR("Zużycie", "Fuel flow"), [] { return settings.fuelFlowLph; }, [](float v) { settings.fuelFlowLph = v; }, 0.5f, 20, 0.1f,
                1, "l/h"));
+    fuel.push_back(M::num(TR("Pojemność baku", "Tank capacity"), [] { return settings.tankL; }, [](float v) { settings.tankL = v; }, 1, 40, 0.5f, 1, "l"));
     fuel.push_back(M::num(TR("Rezerwa", "Reserve"), [] { return settings.fuelReserveMin; }, [](float v) { settings.fuelReserveMin = v; }, 0, 60,
                5, 0, "min"));
     fuel.push_back(M::num(TR("Prędkość przelotowa", "Cruise speed"), [] { return settings.cruiseKmh; }, [](float v) { settings.cruiseKmh = v; }, 15,
                90, 1, 0, "km/h"));
-    fuel.push_back(M::act(TR("Zatankowano do pełna", "Refuelled (full tank)"), [] { fc.refuel(settings.fuelStartL); }, true));
+    fuel.push_back(M::toggle(TR("Podpowiedź: zrób kółko", "Hint: fly a circle"),
+                             [] { return std::string(settings.circleHint == 0 ? TR("wył.", "off") : settings.circleHint == 1 ? TR("przy nauce", "while learning") : TR("zawsze", "always")); },
+                             [] { settings.circleHint = (settings.circleHint + 1) % 3; }));
+    // fuel records (newest first)
+    {
+        std::vector<M> rec;
+        auto recs = sys.sdOk ? loadRecords(PATH_FLIGHTS) : std::vector<FlightRecord>();
+        for (int i = (int)recs.size() - 1; i >= 0 && rec.size() < 40; i--) rec.push_back(fuelRecordItem(recs[i], i));
+        if (rec.empty())
+            rec.push_back(M::page(TR("Brak pomiarów", "No records"),
+                                  TR("Po każdym locie ParaNav pyta, ile paliwa zostało w baku. Z tych odczytów i przebiegu lotów wylicza zużycie (logs/flights.csv).",
+                                     "After every flight ParaNav asks how much fuel is left in the tank. From these readings and the flights it learns the consumption (logs/flights.csv).")));
+        fuel.push_back(M::sub(TR("Pomiary paliwa", "Fuel records"), std::move(rec)));
+    }
     return M::sub(TR("Paliwo", "Fuel"), std::move(fuel));
 }
 
@@ -848,6 +962,10 @@ static void openFlight(const std::string& path, const std::string& name) {
     flightView = ui::FlightView();
     flightView.log = &viewedFlight;
     flightView.title = name;
+    crumb(TR("lot: analiza", "flight: analysis"));
+    flightView.an = nav::analyzeFlight(viewedFlight);
+    for (const auto& r : loadRecords(PATH_FLIGHTS))
+        if (r.igc == name && r.usedL() > 0) flightView.fuelUsedL = r.usedL();
     ui::flightViewSetMaps(flightView, sys.sdOk ? &topo : nullptr);
     ui::flightViewFit(flightView);
     flightViewOpen = true;
@@ -909,6 +1027,63 @@ static void reopenFlightList() {
         if (root->children[i].label == TR("Zapisane loty", "Saved flights")) idx = i;
     if (idx < 0) return;
     menu.openAt(root, {idx, flightListSel});
+}
+
+// After the tank question: analyse the flight, store the record (logs/flights.csv), learn.
+// save = the pilot entered the level; false = skipped (the estimate is kept as the tank level).
+static void finishLanding(bool save) {
+    const ui::FuelAsk a = fuelAsk;
+    fuelAsk.active = false;
+    if (!sys.sdOk || fuelAskIgc.empty()) return;
+    showMessage(TR("Analizuję lot…", "Analysing the flight…"), TR("wiatr, prędkości, fazy lotu", "wind, speeds, flight phases"), 0);
+    crumb(TR("analiza lotu po lądowaniu", "flight analysis after landing"));
+    FlightRecord r;
+    r.igc = fuelAskIgc.substr(fuelAskIgc.find_last_of('/') + 1);
+    r.profile = settings.profile;
+    r.airtimeS = (int)fc.lastFlight.durationS;
+    r.fuelStartL = a.startL;
+    {
+        FlightLog log;
+        if (loadFlight(fuelAskIgc, log, 6000, nullptr)) {
+            r.an = analyzeFlight(log);
+            char d[16], t[8];
+            snprintf(d, sizeof d, "%04d-%02d-%02d", log.year, log.month, log.day);
+            int ss = log.startSec < 0 ? 0 : log.startSec;
+            snprintf(t, sizeof t, "%02d:%02d", ss / 3600 % 24, ss / 60 % 60);
+            r.date = d;
+            r.time = t;
+        }
+    }
+    // impossible readings are not used for learning
+    const char* reject = nullptr;
+    char rb[64];
+    if (save) {
+        float used = a.startL - a.value, h = r.airtimeS / 3600.f;
+        if (a.value > a.startL + 0.05f) reject = TR("więcej paliwa niż przed startem", "more fuel than before takeoff");
+        else if (h > 0 && (used / h < 1.f || used / h > 10.f)) {
+            snprintf(rb, sizeof rb, TR("nieprawdopodobne zużycie %.1f l/h", "implausible consumption %.1f l/h"), h > 0 ? (double)(used / h) : 0.0);
+            reject = rb;
+        }
+    }
+    r.fuelEndL = save && !reject ? a.value : -1;
+    if (!appendRecord(PATH_FLIGHTS, r)) sys.loadErrors.push_back(TR("Nie mogę zapisać logs/flights.csv", "Cannot write logs/flights.csv"));
+    fc.refuel(save && !reject ? a.value : a.est);  // tank level for the next flight
+    if (reject) showMessage(TR("Odczyt paliwa pominięty", "Fuel reading ignored"), reject, 2500);
+    // learn
+    float before = settings.fuelFlowLph;
+    refitFuel();
+    if (r.fuelEndL >= 0 && fuelModel.n > 0 && std::fabs(fuelModel.A - before) >= 0.05f) {
+        if (fuelModel.n <= kProposeFlights) {
+            proposeLph = std::round(fuelModel.A * 10) / 10;  // asked on the next screen
+        } else {
+            settings.fuelFlowLph = fuelModel.A;
+            char l2[64];
+            snprintf(l2, sizeof l2, TR("z %d lotów: %.1f l/h (było %.1f)", "from %d flights: %.1f l/h (was %.1f)"), fuelModel.n,
+                     (double)fuelModel.A, (double)before);
+            showMessage(TR("Zużycie paliwa zaktualizowane", "Fuel flow updated"), l2, 2500);
+        }
+    }
+    saveSettings();
 }
 
 // ------------------------------------------------------------------ alerts
@@ -977,6 +1152,25 @@ static void evaluateAlerts() {
     if (!flying) hadBaro = n.baroOk;
     alerts.set(AL_BARO_LOST, flying && hadBaro && !n.baroOk, now, TR("BRAK BAROMETRU", "NO BAROMETER"),
                TR("wysokość i vario z GPS (mniej dokładne)", "altitude and vario from GPS (less accurate)"));
+    // hint "fly a circle": the wind (and with it ETA, return fuel, learning) is old. Only in calm,
+    // safe moments: level flight, high enough, no other alert; at most every 15 min, "not now" = 20 min.
+    {
+        static uint32_t quietUntil = 0;
+        const Alert& ca = alerts.get(AL_CIRCLE_HINT);
+        if (ca.active && ca.acked) quietUntil = now + 1200;
+        bool learning = fuelModel.n < 8 || settings.trimSlowKmh <= 0;
+        bool enabled = settings.circleHint == 2 || (settings.circleHint == 1 && learning);
+        bool windOld = !n.wind.valid || n.wind.ageS > 900;
+        float agl = !std::isnan(n.aglTerrain) ? n.aglTerrain : (n.homeSet ? n.altMsl - n.homeElev : NAN);
+        bool otherAlert = false;
+        for (int i = 0; i < AL_CIRCLE_HINT; i++) otherAlert |= alerts.get(i).active;
+        bool calm = std::fabs(n.varioAvg) < 0.7f && !std::isnan(agl) && agl > 150 && !n.landingAsk;
+        bool cond = flying && enabled && windOld && n.flightTimeS > 300 && !otherAlert && now >= quietUntil;
+        if (!ca.active) cond = cond && calm;  // once shown, it stays until the wind is fresh or "not now"
+        if (ca.active && !cond && !ca.acked && !windOld) quietUntil = now + 900;  // done: next hint in 15 min at the earliest
+        alerts.set(AL_CIRCLE_HINT, cond, now, TR("ZRÓB KÓŁKO", "FLY A CIRCLE"),
+                   TR("albo zawróć na chwilę – odświeżę wiatr i zużycie", "or turn back briefly – to refresh the wind and fuel use"));
+    }
     snprintf(b, sizeof b, "%d %%", sys.battPct);
     alerts.set(AL_BATTERY, sys.battPct >= 0 && sys.battPct < settings.battWarnPct && !sys.charging, now,
                TR("SŁABA BATERIA", "LOW BATTERY"), b);
@@ -1069,9 +1263,23 @@ static void onSecond(bool haveFix, const GpsFix& g, const BaroSnapshot& b) {
     }
     if (fc.landingEvent) {
         saveLastPos();
+        bool logged = logger.active();
         logger.stop();
         sys.recording = false;
         showSummary = true;
+        // tank question on the summary (flights of 5+ min with a log; otherwise the estimate is kept)
+        fuelAsk = ui::FuelAsk();
+        float est = std::max(0.f, settings.fuelStartL - fc.lastFlight.fuelUsedL);
+        fuelAskIgc = logged ? sys.logFile : std::string();
+        if (sys.sdOk && logged && fc.lastFlight.durationS >= 300) {
+            fuelAsk.active = true;
+            fuelAsk.est = std::round(est * 10) / 10;
+            fuelAsk.value = fuelAsk.est;
+            fuelAsk.startL = settings.fuelStartL;
+            fuelAsk.tankL = settings.tankL;
+        } else {
+            fc.refuel(std::round(est * 10) / 10);  // remembered for the next flight
+        }
         saveSettings();
     }
     evaluateAlerts();
@@ -1192,7 +1400,34 @@ static bool handleEventImpl(const board::Event& e) {
         if (e.type != Ev::None) showRouteCheck = false;
         return true;
     }
+    if (proposeLph > 0) {  // learned consumption offered: KEY / left = no, BOOT / right = use it
+        int b = e.type == Ev::Tap ? ui::yesNoButtonAt(e.x, e.y) : -1;
+        if (e.type == Ev::KeyShort || e.type == Ev::KeyLong || b == 0) proposeLph = 0;
+        if (e.type == Ev::BootShort || e.type == Ev::BootLong || b == 1) {
+            settings.fuelFlowLph = proposeLph;
+            proposeLph = 0;
+            saveSettings();
+        }
+        return true;
+    }
     if (showSummary) {
+        if (fuelAsk.active) {  // tank level: KEY +0.1 / BOOT -0.1, KEY long = save, BOOT long = skip
+            float step = 0;
+            int b = e.type == Ev::Tap ? ui::summaryButtonAt(e.x, e.y) : -1;
+            if (e.type == Ev::KeyShort || b == ui::SB_P01) step = 0.1f;
+            if (e.type == Ev::BootShort || b == ui::SB_M01) step = -0.1f;
+            if (b == ui::SB_P1) step = 1;
+            if (b == ui::SB_M1) step = -1;
+            if (step != 0) {
+                fuelAsk.value = std::max(0.f, std::min(std::max(fuelAsk.tankL, fuelAsk.startL), std::round((fuelAsk.value + step) * 10) / 10));
+                return true;
+            }
+            if (e.type == Ev::KeyLong || b == ui::SB_SAVE || e.type == Ev::BootLong || b == ui::SB_SKIP) {
+                finishLanding(e.type == Ev::KeyLong || b == ui::SB_SAVE);
+                showSummary = false;
+            }
+            return true;
+        }
         showSummary = false;
         return true;
     }
@@ -1281,9 +1516,10 @@ static bool handleEventImpl(const board::Event& e) {
             if (screen == ui::SCR_FUEL) {
                 ui::FuelButton fb = ui::fuelButtonAt(e.x, e.y);
                 if (fb != ui::FB_NONE) {
-                    if (fb == ui::FB_MINUS) settings.fuelStartL = std::max(0.f, settings.fuelStartL - 0.5f);
-                    if (fb == ui::FB_PLUS) settings.fuelStartL += 0.5f;
-                    if (fb == ui::FB_FULL) fc.refuel(settings.fuelStartL);
+                    // tank level in 0.1 l steps (the tank scale), at most the tank capacity
+                    if (fb == ui::FB_MINUS) settings.fuelStartL = std::max(0.f, std::round((settings.fuelStartL - 0.1f) * 10) / 10);
+                    if (fb == ui::FB_PLUS) settings.fuelStartL = std::min(std::max(settings.tankL, 1.f), std::round((settings.fuelStartL + 0.1f) * 10) / 10);
+                    if (fb == ui::FB_FULL) fc.refuel(settings.tankL);
                     if (fb == ui::FB_ENGINE) fc.setEngine(!fc.state().engineOn);
                     saveSettings();
                     break;
@@ -1350,6 +1586,7 @@ static void render(bool full) {
     u.topoView = &topoView;
     u.lastLat = lastLat;
     u.lastLon = lastLon;
+    u.fuel = &fuelModel;
     if (powerUi != PowerUi::Normal) {
         if (powerUi == PowerUi::Ask) {
             uint32_t el = millis() - askSinceMs;
@@ -1375,8 +1612,14 @@ static void render(bool full) {
         menu.draw(c);
     } else if (flightViewOpen) {
         ui::drawFlightView(c, u, flightView);
+    } else if (proposeLph > 0) {
+        char l1[64], l2[96];
+        snprintf(l1, sizeof l1, TR("%.1f l/h zamiast %.1f l/h", "%.1f l/h instead of %.1f l/h"), (double)proposeLph, (double)settings.fuelFlowLph);
+        snprintf(l2, sizeof l2, TR("wyliczone z %d lot.%s%s", "learned from %d flight(s)%s%s"), fuelModel.n,
+                 settings.profile.empty() ? "" : TR("  ·  profil ", "  ·  profile "), settings.profile.c_str());
+        ui::drawYesNo(c, u, TR("NOWE ZUŻYCIE PALIWA", "NEW FUEL FLOW"), l1, l2, TR("NIE", "NO"), TR("UŻYJ", "USE"));
     } else if (showSummary) {
-        ui::drawSummary(c, u);
+        ui::drawSummary(c, u, &fuelAsk);
     } else if (escapeMode) {
         ui::drawEscape(c, u);
         int a = alerts.top();
@@ -1634,10 +1877,12 @@ void loop() {
                     if (fc.state().phase != Phase::Flying) fc.setTargetRoute(0);
                     conflicts = checkActiveRoute(fc.state().phase != Phase::Flying);
                 }
+                if (ok && p.kind == "profiles" && p.activate && findProfile(profiles, p.name))  // "make active" in the app
+                    selectProfile(p.name);
                 const char* what[] = {"airspace", TR("stref", "airspaces"), "activations", TR("aktywacji", "activations"), "waypoints", TR("punktów", "waypoints"),
-                                             "route", TR("punktów trasy", "route points")};
+                                             "route", TR("punktów trasy", "route points"), "profiles", TR("profili", "profiles")};
                 const char* unit = "";
-                for (int i = 0; i < 8; i += 2)
+                for (int i = 0; i < 10; i += 2)
                     if (p.kind == what[i]) unit = what[i + 1];
                 phone::setLastResult(ok ? std::to_string(count) + " " + unit + " – " + msg : TR("BŁĄD: ", "ERROR: ") + msg);
                 // " AIRSPACE <n>": zones crossed by the activated route (the app shows a warning)
@@ -1748,7 +1993,7 @@ void loop() {
                      : usbMode                      ? 3
                      : showRouteCheck               ? 6
                      : menu.isOpen()                ? 1
-                     : showSummary                  ? 2
+                     : showSummary || proposeLph > 0 ? 2
                      : escapeMode                   ? 7
                      : flightViewOpen               ? 8
                                                     : 0;
