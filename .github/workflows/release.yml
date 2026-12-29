@@ -96,6 +96,7 @@ jobs:
         run: |
           mkdir -p dist
           cp android/app/build/outputs/apk/release/*.apk dist/paranav-${{ needs.version.outputs.version }}.apk
+          cp android/phone/build/outputs/apk/release/*.apk dist/paranav-phone-${{ needs.version.outputs.version }}.apk
       - uses: actions/upload-artifact@v4
         with:
           name: apk

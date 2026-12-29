@@ -82,12 +82,6 @@ public class MainActivity extends Activity {
         root.addView(button(Tr.t("Moje trasy (edytuj, wyślij, eksportuj)", "My routes (edit, send, export)"),
                 v -> startActivity(new Intent(this, RoutesActivity.class))));
 
-        root.addView(section(Tr.t("Komputer lotu w telefonie (próba)", "Flight computer on the phone (trial)")));
-        root.addView(text(Tr.t("Ekrany ParaNav z GPS telefonu – dla telefonów z e-papierem (np. Bigme HiBreak Pro). Dane jak na karcie SD skopiuj do Android/data/pl.paranav.uploader/files/. Klawisze głośności = następny / poprzedni ekran.",
-                "ParaNav screens with the phone GPS – for e-paper phones (e.g. Bigme HiBreak Pro). Copy the SD card content to Android/data/pl.paranav.uploader/files/. Volume keys = next / previous screen."), 13, false));
-        root.addView(button(Tr.t("Uruchom komputer lotu", "Start the flight computer"),
-                v -> startActivity(new Intent(this, FlightActivity.class))));
-
         root.addView(section(Tr.t("Sprzęt", "Gear")));
         root.addView(text(Tr.t("Skrzydło, masa startowa i napęd – ParaNav uczy się zużycia paliwa osobno dla każdego profilu.",
                 "Wing, take-off mass and engine – ParaNav learns the fuel use separately for every profile."), 13, false));

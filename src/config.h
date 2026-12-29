@@ -45,7 +45,12 @@
 #define TOUCH_RAW_PORTRAIT 1
 
 // Paths on the SD card (mounted at /sd)
+#ifdef PARANAV_PHONE
+// ParaNav Phone (android/phone): the app's folder on the phone storage instead of the SD card
+#define SD_MOUNT "/storage/emulated/0/Android/data/pl.paranav.phone/files"
+#else
 #define SD_MOUNT "/sd"
+#endif
 #define PATH_CONFIG SD_MOUNT "/config.ini"
 #define PATH_AIRSPACE SD_MOUNT "/airspace"
 #define PATH_ACTIVATIONS SD_MOUNT "/airspace/activations.txt"

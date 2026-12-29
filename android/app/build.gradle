@@ -12,18 +12,6 @@ android {
         targetSdk 34
         versionCode 11
         versionName '0.5.12'
-        ndk {
-            abiFilters 'arm64-v8a'  // phones (Bigme HiBreak Pro: MediaTek Dimensity 1080)
-        }
-    }
-
-    // ParaNav core (C++ navcore) for the flight computer on the phone
-    ndkVersion '26.3.11579264'
-    externalNativeBuild {
-        cmake {
-            path 'src/main/cpp/CMakeLists.txt'
-            version '3.22.1'
-        }
     }
 
     buildTypes {

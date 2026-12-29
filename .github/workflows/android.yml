@@ -3,7 +3,7 @@
 name: Android APK
 on:
   push:
-    paths: ['android/**', 'lib/navcore/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'lib/navcore/**', 'src/main.cpp', 'src/config.h', 'src/*.h', '.github/workflows/android.yml']
   workflow_dispatch:
 jobs:
   build:
@@ -27,4 +27,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: paranav-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          path: android/*/build/outputs/apk/release/*.apk

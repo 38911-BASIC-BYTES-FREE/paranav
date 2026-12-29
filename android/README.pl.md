@@ -11,7 +11,6 @@ Prosta aplikacja (Java, bez dodatkowych bibliotek, Android 8.0+), która łączy
 * punkty i trasę – pliki SeeYou `.cup`,
 * profile sprzętu (skrzydło, masa startowa, napęd) – edycja w telefonie i wysyłanie jako `profiles.ini`, z wyborem aktywnego profilu,
 * pokazuje / usuwa pliki zapisane w urządzeniu,
-* **komputer lotu w telefonie (próba)** – ekrany ParaNav z GPS telefonu, dla telefonów z e-papierem (np. Bigme HiBreak Pro): ten sam rdzeń C++ (`lib/navcore`) co firmware, budowany przez NDK. Dane jak na karcie SD kopiujesz do `Android/data/pl.paranav.uploader/files/`; klawisze głośności = następny / poprzedni ekran. Na razie bez menu, zapisu lotu i barometru,
 * **planuje trasy na mapie** (OpenTopoMap, bez zewnętrznych bibliotek) z widocznymi strefami i punktami i trzyma je w telefonie („Moje trasy”: edycja, wysyłanie, duplikowanie, zmiana nazwy, eksport/import `.cup`).
 
 Mapa potrzebuje internetu dla kafelków, których nie ma jeszcze w pamięci telefonu.

@@ -1,0 +1,423 @@
+// ParaNav Phone: the LilyGO firmware program (src/main.cpp, unchanged) running on an Android phone.
+// This file replaces the hardware: e-paper -> frame for the Java view, buttons / touch -> events
+// from Java, GNSS module -> phone GPS (fed to the same NMEA parser), battery -> Android, NVS ->
+// small file, BlueFlyVario -> Bluetooth LE in Java (bytes fed to the same parser as on the device).
+// Radios that a phone does not have (FANET, wired barometer, USB drive) report "none".
+#include <jni.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <deque>
+#include <fstream>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "Arduino.h"
+#include "Preferences.h"
+#include "SD.h"
+#include "Wire.h"
+#include "bluefly.h"
+#include "bluefly_ble.h"
+#include "board.h"
+#include "config.h"
+#include "diag.h"
+#include "esp_heap_caps.h"
+#include "fanet_radio.h"
+#include "gps.h"
+#include "ms5611.h"
+#include "phone_ble.h"
+#include "ui/canvas.h"
+#include "usb_disk.h"
+
+void setup();  // src/main.cpp
+void loop();
+
+PhoneSerial Serial;
+PhoneSD SD;
+TwoWire Wire;
+
+// ------------------------------------------------------------------ time, tasks
+static const auto kT0 = std::chrono::steady_clock::now();
+uint32_t millis() {
+    return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - kT0).count();
+}
+uint32_t micros() {
+    return (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - kT0).count();
+}
+void delay(uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+void vTaskDelay(uint32_t ticks) { std::this_thread::sleep_for(std::chrono::milliseconds(ticks ? ticks : 1)); }
+int xTaskCreatePinnedToCore(TaskFunction_t f, const char*, uint32_t, void* arg, int, TaskHandle_t* h, int) {
+    std::thread(f, arg).detach();
+    if (h) *h = nullptr;
+    return 1;
+}
+size_t heap_caps_get_free_size(uint32_t) {
+    long pages = sysconf(_SC_AVPHYS_PAGES), sz = sysconf(_SC_PAGE_SIZE);
+    return pages > 0 && sz > 0 ? (size_t)std::min<long long>((long long)pages * sz, 0x7FFFFFFF) : 0;
+}
+
+// ------------------------------------------------------------------ Preferences (NVS)
+bool Preferences::begin(const char* name, bool readOnly) {
+    path_ = std::string(SD_MOUNT) + "/.prefs_" + name;
+    ro_ = readOnly;
+    dirty_ = false;
+    kv_.clear();
+    std::ifstream f(path_);
+    std::string l;
+    while (std::getline(f, l)) {
+        size_t e = l.find('=');
+        if (e != std::string::npos) kv_[l.substr(0, e)] = l.substr(e + 1);
+    }
+    return true;
+}
+void Preferences::end() {
+    if (ro_ || !dirty_) return;
+    std::ofstream f(path_);
+    for (auto& p : kv_) f << p.first << "=" << p.second << "\n";
+}
+double Preferences::getDouble(const char* key, double def) {
+    auto it = kv_.find(key);
+    return it == kv_.end() ? def : std::atof(it->second.c_str());
+}
+size_t Preferences::putDouble(const char* key, double v) {
+    char b[40];
+    std::snprintf(b, sizeof b, "%.8f", v);
+    kv_[key] = b;
+    dirty_ = true;
+    return 8;
+}
+
+// ------------------------------------------------------------------ shared state with Java
+namespace {
+std::mutex mtx;
+std::deque<board::Event> events;
+std::string nmea;                       // NMEA text made from the phone's GPS fixes
+std::vector<uint32_t> frame;            // ARGB_8888 picture for the view
+std::atomic<uint32_t> frameSeq{0}, frameTaken{0};
+std::atomic<bool> powerOffReq{false};
+board::Battery batt;
+int touchX = -1, touchY = -1;
+int backlightPct = 0;
+std::thread mainThread;
+std::atomic<bool> started{false};
+// BlueFlyVario (Bluetooth LE in Java): bytes -> parser -> samples for the sensor task
+nav::BlueFlyParser bfParser;
+std::deque<bluefly::Sample> bfSamples;
+bluefly::Status bfStatus;
+bool bfEnabled = false;
+std::atomic<bool> bfReconnect{false};
+
+uint8_t fb[ui::W * ui::H / 2];
+
+void nmeaAdd(const char* body) {
+    uint8_t cs = 0;
+    for (const char* p = body; *p; p++) cs ^= (uint8_t)*p;
+    char b[160];
+    std::snprintf(b, sizeof b, "$%s*%02X\r\n", body, cs);
+    nmea += b;
+}
+std::string coord(double v, bool lat) {
+    double a = std::fabs(v);
+    int d = (int)a;
+    double m = (a - d) * 60.0;
+    char b[32];
+    if (lat) std::snprintf(b, sizeof b, "%02d%07.4f,%c", d, m, v >= 0 ? 'N' : 'S');
+    else std::snprintf(b, sizeof b, "%03d%07.4f,%c", d, m, v >= 0 ? 'E' : 'W');
+    return b;
+}
+}  // namespace
+
+// ------------------------------------------------------------------ board (display, input, battery, card)
+namespace board {
+bool displayInit(int) { return true; }
+uint8_t* framebuffer() { return fb; }
+void displayUpdate(bool) {
+    std::vector<uint32_t> px((size_t)ui::W * ui::H);
+    for (int y = 0; y < ui::H; y++)
+        for (int x = 0; x < ui::W; x++) {
+            uint8_t b = fb[y * (ui::W / 2) + x / 2];
+            uint32_t v = ((x & 1) ? (b >> 4) : (b & 0xF)) * 17u;
+            px[(size_t)y * ui::W + x] = 0xFF000000u | (v << 16) | (v << 8) | v;
+        }
+    std::lock_guard<std::mutex> l(mtx);
+    frame.swap(px);
+    frameSeq++;
+}
+int displayTemperature() { return 20; }
+void inputStart(bool) {}
+void inputSetFlip(bool) {}
+bool inputGet(Event& e) {
+    std::lock_guard<std::mutex> l(mtx);
+    if (events.empty()) return false;
+    e = events.front();
+    events.pop_front();
+    return true;
+}
+void lastTouch(int& x, int& y) {
+    std::lock_guard<std::mutex> l(mtx);
+    x = touchX;
+    y = touchY;
+}
+bool batteryInit() { return true; }
+Battery batteryRead() {
+    std::lock_guard<std::mutex> l(mtx);
+    return batt;
+}
+bool baroBlanked() { return false; }
+bool usbPowered() { return false; }  // no USB modes on the phone
+bool powerOff() {
+    powerOffReq = true;  // the activity closes the app
+    for (;;) delay(1000);
+}
+void backlight(int percent) { backlightPct = percent; }
+std::string i2cScan() { return "–"; }
+bool sdInit() {
+    mkdir(SD_MOUNT, 0775);
+    for (const char* d : {"/airspace", "/waypoints", "/route", "/terrain", "/maps", "/logs"})
+        mkdir((std::string(SD_MOUNT) + d).c_str(), 0775);
+    return access(SD_MOUNT, W_OK) == 0;
+}
+float sdFreeMb() {
+    struct statvfs s;
+    if (statvfs(SD_MOUNT, &s) != 0) return 0;
+    return (float)((double)s.f_bavail * s.f_frsize / (1024.0 * 1024.0));
+}
+}  // namespace board
+
+// ------------------------------------------------------------------ GNSS: phone fixes through the NMEA parser
+bool GpsModule::begin() {
+    name_ = "Android";
+    return true;
+}
+bool GpsModule::poll() {
+    std::string s;
+    {
+        std::lock_guard<std::mutex> l(mtx);
+        s.swap(nmea);
+    }
+    bool epoch = false;
+    for (char c : s) epoch |= parser_.feed(c);
+    return epoch;
+}
+
+// ------------------------------------------------------------------ wired barometer: none on a phone
+bool MS5611::begin(TwoWire&) {
+    ok_ = false;
+    return false;
+}
+bool MS5611::poll() { return false; }
+
+// ------------------------------------------------------------------ BlueFlyVario (Bluetooth LE done in Java)
+namespace bluefly {
+void begin(bool enabled) { setEnabled(enabled); }
+void setEnabled(bool on) {
+    std::lock_guard<std::mutex> l(mtx);
+    bfEnabled = on;
+    bfStatus.state = on ? State::Scanning : State::Off;
+}
+void reconnect() { bfReconnect = true; }
+void retryStack() { bfReconnect = true; }
+bool getSample(Sample& s) {
+    std::lock_guard<std::mutex> l(mtx);
+    if (bfSamples.empty()) return false;
+    s = bfSamples.front();
+    bfSamples.pop_front();
+    return true;
+}
+Status status() {
+    std::lock_guard<std::mutex> l(mtx);
+    return bfStatus;
+}
+}  // namespace bluefly
+
+// ------------------------------------------------------------------ not on a phone
+namespace phone {
+void setEnabled(bool) {}
+bool enabled() { return false; }
+void setupServer() {}
+void tick() {}
+bool busy() { return false; }
+Status status() { return Status(); }
+bool takePending(nav::FileReceiver::Pending&) { return false; }
+void notify(const std::string&) {}
+void setLastResult(const std::string&) {}
+}  // namespace phone
+
+namespace fanet {
+void begin() {}
+void configure(const Config&) {}
+void setOwn(const OwnTx&) {}
+bool getRx(Rx&) { return false; }
+Status status() {
+    Status s;
+    s.state = 0;
+    s.err = "brak radia FANET w telefonie";
+    return s;
+}
+}  // namespace fanet
+
+namespace usbdisk {
+bool supported() { return false; }
+void init() {}
+bool start() { return false; }
+void stop() {}
+bool active() { return false; }
+bool hostConnected() { return false; }
+bool takeEjected() { return false; }
+const char* lastError() { return "–"; }
+}  // namespace usbdisk
+
+namespace diag {
+static Boot gBoot;
+const Boot& begin() { return gBoot; }
+const Boot& boot() { return gBoot; }
+const char* reasonText(int) { return "–"; }
+void crumb(const char* s) { __android_log_print(ANDROID_LOG_DEBUG, "ParaNav", "> %s", s); }
+void tick(const Snapshot&) {}
+std::string writeReports(const char*, const char*) { return ""; }
+void noteShutdown(const char*) {}
+}  // namespace diag
+
+// ------------------------------------------------------------------ JNI: pl.paranav.phone.Core
+extern "C" {
+
+JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_start(JNIEnv*, jclass) {
+    if (started.exchange(true)) return;
+    batt.ok = true;
+    batt.source = "Android";
+    mainThread = std::thread([] {
+        setup();
+        for (;;) loop();
+    });
+    mainThread.detach();
+}
+
+JNIEXPORT jint JNICALL Java_pl_paranav_phone_Core_width(JNIEnv*, jclass) { return ui::W; }
+JNIEXPORT jint JNICALL Java_pl_paranav_phone_Core_height(JNIEnv*, jclass) { return ui::H; }
+JNIEXPORT jstring JNICALL Java_pl_paranav_phone_Core_dataDir(JNIEnv* env, jclass) { return env->NewStringUTF(SD_MOUNT); }
+
+// copies the newest picture into out (ARGB_8888, width x height); false = nothing new
+JNIEXPORT jboolean JNICALL Java_pl_paranav_phone_Core_frame(JNIEnv* env, jclass, jobject out) {
+    uint32_t seq = frameSeq;
+    if (seq == frameTaken) return JNI_FALSE;
+    void* p = env->GetDirectBufferAddress(out);
+    if (!p || env->GetDirectBufferCapacity(out) < (jlong)ui::W * ui::H * 4) return JNI_FALSE;
+    std::lock_guard<std::mutex> l(mtx);
+    if (frame.size() != (size_t)ui::W * ui::H) return JNI_FALSE;
+    std::memcpy(p, frame.data(), frame.size() * 4);
+    frameTaken = seq;
+    return JNI_TRUE;
+}
+
+// buttons: 1 KEY short, 2 KEY long, 3 BOOT short, 4 BOOT long (board::Ev values)
+JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_key(JNIEnv*, jclass, jint ev) {
+    board::Event e;
+    e.type = (board::Ev)ev;
+    std::lock_guard<std::mutex> l(mtx);
+    events.push_back(e);
+}
+
+// touch in screen coordinates (0..W-1, 0..H-1)
+JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_tap(JNIEnv*, jclass, jint x, jint y) {
+    board::Event e;
+    e.type = board::Ev::Tap;
+    e.x = (int16_t)x;
+    e.y = (int16_t)y;
+    std::lock_guard<std::mutex> l(mtx);
+    touchX = x;
+    touchY = y;
+    events.push_back(e);
+}
+
+// one GPS fix from Android -> GGA + RMC sentences for the firmware's NMEA parser
+JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_gps(JNIEnv*, jclass, jdouble lat, jdouble lon, jdouble altMsl, jfloat speedMs,
+                                                    jfloat bearing, jboolean hasBearing, jfloat accuracyM, jint sats, jlong utcMs) {
+    time_t t = (time_t)(utcMs / 1000);
+    struct tm tm;
+    gmtime_r(&t, &tm);
+    char hms[16], dmy[8], b[160];
+    std::snprintf(hms, sizeof hms, "%02d%02d%02d.%02d", tm.tm_hour, tm.tm_min, tm.tm_sec, (int)(utcMs % 1000) / 10);
+    std::snprintf(dmy, sizeof dmy, "%02d%02d%02d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year % 100);
+    float hdop = std::max(0.5f, std::min(50.f, accuracyM / 5.f));  // Android gives accuracy in metres
+    std::string la = coord(lat, true), lo = coord(lon, false);
+    std::snprintf(b, sizeof b, "GPGGA,%s,%s,%s,1,%02d,%.1f,%.1f,M,0.0,M,,", hms, la.c_str(), lo.c_str(), std::max(4, (int)sats),
+                  hdop, altMsl);
+    std::string gga = b;
+    char crs[16] = "";
+    if (hasBearing) std::snprintf(crs, sizeof crs, "%.1f", bearing);
+    std::snprintf(b, sizeof b, "GPRMC,%s,A,%s,%s,%.2f,%s,%s,,,A", hms, la.c_str(), lo.c_str(), speedMs * 3.6 / 1.852, crs, dmy);
+    std::lock_guard<std::mutex> l(mtx);
+    if (nmea.size() > 4096) nmea.clear();  // the program is not reading (should not happen)
+    nmeaAdd(gga.c_str());
+    nmeaAdd(b);
+}
+
+JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_battery(JNIEnv*, jclass, jint pct, jboolean charging, jfloat volts) {
+    std::lock_guard<std::mutex> l(mtx);
+    batt.ok = pct >= 0;
+    batt.pct = pct;
+    batt.volts = volts;
+    batt.charging = charging;
+    batt.chgStat = charging ? (pct >= 100 ? 3 : 2) : 0;
+}
+
+// true once the menu item "power off" was used: the activity closes the app
+JNIEXPORT jboolean JNICALL Java_pl_paranav_phone_Core_powerOffRequested(JNIEnv*, jclass) { return powerOffReq ? JNI_TRUE : JNI_FALSE; }
+
+// BlueFlyVario: is it switched on in the menu (Java then scans / connects)
+JNIEXPORT jboolean JNICALL Java_pl_paranav_phone_Core_blueflyWanted(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> l(mtx);
+    return bfEnabled ? JNI_TRUE : JNI_FALSE;
+}
+// true once after "reconnect" was chosen in the menu
+JNIEXPORT jboolean JNICALL Java_pl_paranav_phone_Core_blueflyReconnect(JNIEnv*, jclass) {
+    return bfReconnect.exchange(false) ? JNI_TRUE : JNI_FALSE;
+}
+// state from Java: 0 off, 1 scanning, 2 connecting, 3 connected, 4 error
+JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_blueflyState(JNIEnv* env, jclass, jint state, jstring name, jint rssi, jstring err) {
+    const char* n = name ? env->GetStringUTFChars(name, nullptr) : nullptr;
+    const char* er = err ? env->GetStringUTFChars(err, nullptr) : nullptr;
+    {
+        std::lock_guard<std::mutex> l(mtx);
+        bfStatus.state = (bluefly::State)state;
+        bfStatus.name = n ? n : "";
+        bfStatus.rssi = rssi;
+        bfStatus.error = er ? er : "";
+    }
+    if (n) env->ReleaseStringUTFChars(name, n);
+    if (er) env->ReleaseStringUTFChars(err, er);
+}
+// bytes received from the BlueFly (Nordic UART TX characteristic)
+JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_blueflyData(JNIEnv* env, jclass, jbyteArray data) {
+    jsize n = env->GetArrayLength(data);
+    std::vector<jbyte> b(n);
+    env->GetByteArrayRegion(data, 0, n, b.data());
+    std::lock_guard<std::mutex> l(mtx);
+    for (jbyte c : b) {
+        if (!bfParser.feed((char)c)) continue;
+        const auto& smp = bfParser.sample();
+        if (smp.kind == nav::BlueFlyParser::Kind::None) continue;
+        bluefly::Sample s;
+        s.kind = smp.kind;
+        s.value = smp.kind == nav::BlueFlyParser::Kind::Pressure ? smp.pressureHpa : smp.altStd;
+        s.micros = micros();
+        bfSamples.push_back(s);
+        if (bfSamples.size() > 200) bfSamples.pop_front();
+        bfStatus.lastDataMs = millis();
+    }
+    bfStatus.batteryPct = bfParser.batteryPct();
+    bfStatus.batteryV = bfParser.batteryVolts();
+    bfStatus.tempC = bfParser.temperatureC();
+    bfStatus.format = bfParser.format();
+    bfStatus.lines = bfParser.lines();
+}
+
+}  // extern "C"

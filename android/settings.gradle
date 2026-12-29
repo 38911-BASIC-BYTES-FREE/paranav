@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "ParaNavUploader"
-include ':app'
+include ':app', ':phone'

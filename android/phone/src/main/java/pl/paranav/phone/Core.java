@@ -1,0 +1,50 @@
+package pl.paranav.phone;
+
+import java.nio.ByteBuffer;
+
+/**
+ * The ParaNav program (the LilyGO firmware's src/main.cpp + lib/navcore, built with the NDK) and
+ * the phone platform layer (src/main/cpp/platform.cpp). It runs in its own native thread.
+ */
+final class Core {
+    private Core() {}
+
+    static {
+        System.loadLibrary("paranavphone");
+    }
+
+    // board::Ev values
+    static final int KEY_SHORT = 1, KEY_LONG = 2, BOOT_SHORT = 3, BOOT_LONG = 4;
+
+    static native void start();
+
+    static native int width();
+
+    static native int height();
+
+    /** Folder used as the SD card (compiled in; must match getExternalFilesDir). */
+    static native String dataDir();
+
+    /** Newest picture (ARGB_8888, width x height) into a direct buffer; false = nothing new. */
+    static native boolean frame(ByteBuffer out);
+
+    static native void key(int ev);
+
+    static native void tap(int x, int y);
+
+    static native void gps(double lat, double lon, double altMsl, float speedMs, float bearing, boolean hasBearing,
+                           float accuracyM, int sats, long utcMs);
+
+    static native void battery(int pct, boolean charging, float volts);
+
+    static native boolean powerOffRequested();
+
+    // BlueFlyVario over Bluetooth LE (done by the app, data go to the same parser as on the device)
+    static native boolean blueflyWanted();
+
+    static native boolean blueflyReconnect();
+
+    static native void blueflyState(int state, String name, int rssi, String error);
+
+    static native void blueflyData(byte[] data);
+}
