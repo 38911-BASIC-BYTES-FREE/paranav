@@ -20,4 +20,9 @@ echo "== Polish"
 /tmp/paranav_layout sd_card /tmp/menu_labels.txt || rc=1
 echo "== English"
 PARANAV_LANG=en /tmp/paranav_layout sd_card /tmp/menu_labels.txt || rc=1
+# ParaNav Phone: the same screens with the phone's button names (DALEJ / WYBIERZ / WSTECZ / CEL)
+echo "== Polish, phone buttons"
+PARANAV_PHONE_NAMES=1 /tmp/paranav_layout sd_card /tmp/menu_labels.txt || rc=1
+echo "== English, phone buttons"
+PARANAV_PHONE_NAMES=1 PARANAV_LANG=en /tmp/paranav_layout sd_card /tmp/menu_labels.txt || rc=1
 exit $rc

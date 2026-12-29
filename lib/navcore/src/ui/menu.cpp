@@ -226,6 +226,14 @@ bool Menu::handleKey(Key k) {
     return true;
 }
 
+bool Menu::handlePage(int dir) {
+    if (!open_) return false;
+    if (viewing_) return handleKey(dir > 0 ? Key::NextShort : Key::PrevShort);
+    if (editing_) return true;
+    scrollPage(dir > 0 ? 1 : -1);
+    return true;
+}
+
 bool Menu::handleTap(int x, int y) {
     if (!open_) return false;
     if (viewing_) {

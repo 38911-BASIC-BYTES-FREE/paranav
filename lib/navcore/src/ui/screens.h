@@ -159,6 +159,8 @@ bool flightViewZoom(FlightView& v, int dir);       // +1 in, -1 out (keeps the c
 // Touch: buttons, map (re-centre on the touched point), profile (select a point). FV_DELETE only
 // from the confirmation card; the delete button opens that card (FV_REDRAW).
 FlightViewAction flightViewTap(FlightView& v, int x, int y);
+// Drag (phone): move the map by dx, dy screen pixels when the drag started on the map; false otherwise
+bool flightViewPan(FlightView& v, int x, int y, int dx, int dy);
 void drawFlightView(Canvas& c, const UiContext& u, const FlightView& v);
 void drawFlightDeleteAsk(Canvas& c, const FlightView& v);  // part of drawFlightView (separate for the layout checker)
 void drawBoot(Canvas& c, const std::vector<std::string>& lines, const char* version);

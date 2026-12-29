@@ -126,6 +126,14 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(root);
         setContentView(sv);
+        if (Conn.local) {  // ParaNav Phone: the data go straight into the program on this phone
+            title.setText(Tr.t("ParaNav – strefy, punkty, trasy", "ParaNav – airspace, waypoints, routes"));
+            connectBtn.setVisibility(View.GONE);
+            setConnected(true);
+            status.setText(Tr.t("Pliki zapisują się w telefonie i od razu działają w ParaNav.",
+                    "Files are saved in the phone and used by ParaNav right away."));
+            return;
+        }
         setConnected(false);
         ensurePermissions();
     }
@@ -188,7 +196,7 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> {
             connectBtn.setText(c ? Tr.t("Rozłącz", "Disconnect") : Tr.t("Połącz z ParaNav", "Connect to ParaNav"));
             for (View v : needConnection) v.setEnabled(c);
-            if (!c) status.setText(Tr.t("Nie połączono", "Not connected"));
+            if (!c && !Conn.local) status.setText(Tr.t("Nie połączono", "Not connected"));
         });
     }
 

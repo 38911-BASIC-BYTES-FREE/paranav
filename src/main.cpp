@@ -999,6 +999,20 @@ static ui::MenuItem menuFlights() {
     return M::sub(TR("Zapisane loty", "Saved flights"), std::move(list));
 }
 
+#ifdef PARANAV_PHONE
+// ParaNav Phone: screens of the app itself (platform.cpp hands the request to the Java side)
+void phoneRequest(int what);  // 1 buttons, 2 airspace / waypoints / activations, 3 routes, 4 gear profiles
+__attribute__((noinline)) static ui::MenuItem menuPhone() {
+    using M = ui::MenuItem;
+    std::vector<M> v;
+    v.push_back(M::act(TR("Trasy: planuj i edytuj na mapie", "Routes: plan and edit on the map"), [] { phoneRequest(3); }, true));
+    v.push_back(M::act(TR("Strefy, aktywacje i punkty", "Airspace, activations and waypoints"), [] { phoneRequest(2); }, true));
+    v.push_back(M::act(TR("Profile sprzętu", "Gear profiles"), [] { phoneRequest(4); }, true));
+    v.push_back(M::act(TR("Przyciski telefonu", "Phone buttons"), [] { phoneRequest(1); }, true));
+    return M::sub(TR("Telefon: dane i przyciski", "Phone: data and buttons"), std::move(v));
+}
+#endif
+
 static std::shared_ptr<ui::MenuItem> buildMenu() {
     using M = ui::MenuItem;
     auto root = std::make_shared<M>();
@@ -1008,6 +1022,9 @@ static std::shared_ptr<ui::MenuItem> buildMenu() {
     root->children.push_back(menuLot());
     root->children.push_back(menuFlights());
     root->children.push_back(menuFuel());
+#ifdef PARANAV_PHONE
+    root->children.push_back(menuPhone());
+#endif
     root->children.push_back(menuAlti());
     root->children.push_back(menuNav());
     root->children.push_back(menuGlide());
@@ -1325,6 +1342,9 @@ static const char* evName(board::Ev t) {
         case Ev::PowerArm:
         case Ev::PowerCancel:
         case Ev::PowerOff: return TR("oba długo", "both long");
+        case Ev::Swipe: return TR("przesunięcie", "swipe");
+        case Ev::Zoom: return TR("szczypanie", "pinch");
+        case Ev::Pan: return TR("przeciąganie", "drag");
         default: return "?";
     }
 }
@@ -1444,6 +1464,10 @@ static bool handleEventImpl(const board::Event& e) {
                 case Ev::KeyLong: a = ui::FV_CLOSE; break;
                 case Ev::BootLong: flightView.askDelete = true; break;
                 case Ev::Tap: a = ui::flightViewTap(flightView, e.x, e.y); break;
+                case Ev::Zoom: ui::flightViewZoom(flightView, e.dx); break;  // pinch (phone)
+                case Ev::Pan:  // drag the map (phone)
+                    if (ui::flightViewPan(flightView, e.x, e.y, e.dx, e.dy)) break;
+                    return false;
                 default: break;
             }
         }
@@ -1469,6 +1493,10 @@ static bool handleEventImpl(const board::Event& e) {
             case Ev::BootShort: menu.handleKey(ui::Key::PrevShort); break;
             case Ev::BootLong: menu.handleKey(ui::Key::PrevLong); break;
             case Ev::Tap: menu.handleTap(e.x, e.y); break;
+            case Ev::Swipe:  // phone: swipe right = back, up / down = next / previous page
+                if (e.dx > 0) menu.handleKey(ui::Key::PrevLong);
+                else if (e.dy != 0) menu.handlePage(e.dy < 0 ? +1 : -1);
+                break;
             default: break;
         }
         if (menu.consumeDirty()) saveSettings();
@@ -1510,6 +1538,18 @@ static bool handleEventImpl(const board::Event& e) {
         case Ev::BootLong:
             fc.setTargetHome();
             screen = ui::SCR_NAV;
+            break;
+        // phone gestures: swipe = next / previous screen, pinch = zoom of the maps
+        case Ev::Swipe:
+            if (e.dx < 0) screen = (ui::ScreenId)((screen + 1) % ui::SCR_COUNT);
+            else if (e.dx > 0) screen = (ui::ScreenId)((screen + ui::SCR_COUNT - 1) % ui::SCR_COUNT);
+            else return false;
+            break;
+        case Ev::Zoom:
+            if (screen == ui::SCR_TOPO) settings.topoZoom = std::max(kTopoMinZoom, std::min(kTopoMaxZoom, settings.topoZoom + e.dx));
+            else if (screen == ui::SCR_MAP) settings.mapScaleIdx = std::max(0, std::min(5, settings.mapScaleIdx - e.dx));
+            else return false;
+            saveSettings();
             break;
         case Ev::Tap: {
             if (e.y < 40) { menu.open(buildMenu()); break; }

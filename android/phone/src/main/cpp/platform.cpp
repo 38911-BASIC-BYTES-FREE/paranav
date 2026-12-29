@@ -9,7 +9,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -35,7 +37,11 @@
 #include "ms5611.h"
 #include "phone_ble.h"
 #include "ui/canvas.h"
+#include "ui/keynames.h"
 #include "usb_disk.h"
+#include "fanet.h"
+#include "filexfer.h"
+#include "i18n.h"
 
 void setup();  // src/main.cpp
 void loop();
@@ -116,6 +122,18 @@ bool bfEnabled = false;
 std::atomic<bool> bfReconnect{false};
 
 uint8_t fb[ui::W * ui::H / 2];
+
+// files from the app's own screens (airspace, routes ...): installed by the program like uploads
+std::deque<nav::FileReceiver::Pending> pending;
+std::deque<std::string> results;   // "OK END ..." / "ERR ..." for the app
+std::string lastResult;
+std::deque<int> requests;          // menu "Phone" -> app screens
+// OGN traffic (internet) -> FANET packets for the program's traffic list
+std::deque<fanet::Rx> ognRx;
+bool ognWanted = false;
+fanet::Status ognStatus;
+std::vector<uint32_t> ognNamed;    // addresses whose name packet was sent
+
 
 void nmeaAdd(const char* body) {
     uint8_t cs = 0;
@@ -239,27 +257,61 @@ Status status() {
 }  // namespace bluefly
 
 // ------------------------------------------------------------------ not on a phone
+// "phone link" = the app's own screens: their files are installed by the program's normal code
 namespace phone {
 void setEnabled(bool) {}
 bool enabled() { return false; }
 void setupServer() {}
 void tick() {}
 bool busy() { return false; }
-Status status() { return Status(); }
-bool takePending(nav::FileReceiver::Pending&) { return false; }
-void notify(const std::string&) {}
-void setLastResult(const std::string&) {}
-}  // namespace phone
-
-namespace fanet {
-void begin() {}
-void configure(const Config&) {}
-void setOwn(const OwnTx&) {}
-bool getRx(Rx&) { return false; }
 Status status() {
     Status s;
-    s.state = 0;
-    s.err = "brak radia FANET w telefonie";
+    std::lock_guard<std::mutex> l(mtx);
+    s.last = lastResult;
+    return s;
+}
+bool takePending(nav::FileReceiver::Pending& p) {
+    std::lock_guard<std::mutex> l(mtx);
+    if (pending.empty()) return false;
+    p = pending.front();
+    pending.pop_front();
+    return true;
+}
+void notify(const std::string& s) {
+    std::lock_guard<std::mutex> l(mtx);
+    results.push_back(s);
+}
+void setLastResult(const std::string& s) {
+    std::lock_guard<std::mutex> l(mtx);
+    lastResult = s;
+}
+}  // namespace phone
+
+// menu "Phone" (main.cpp)
+void phoneRequest(int what) {
+    std::lock_guard<std::mutex> l(mtx);
+    requests.push_back(what);
+}
+
+// No FANET radio on a phone: "FANET on" = traffic from the OGN network over the internet (receive only)
+namespace fanet {
+void begin() {}
+void configure(const Config& c) {
+    std::lock_guard<std::mutex> l(mtx);
+    ognWanted = c.rx;
+}
+void setOwn(const OwnTx&) {}  // the phone does not transmit
+bool getRx(Rx& r) {
+    std::lock_guard<std::mutex> l(mtx);
+    if (ognRx.empty()) return false;
+    r = ognRx.front();
+    ognRx.pop_front();
+    return true;
+}
+Status status() {
+    std::lock_guard<std::mutex> l(mtx);
+    Status s = ognStatus;
+    if (!ognWanted) s.state = 0;
     return s;
 }
 }  // namespace fanet
@@ -293,6 +345,7 @@ JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_start(JNIEnv*, jclass) {
     if (started.exchange(true)) return;
     batt.ok = true;
     batt.source = "Android";
+    ui::Canvas::textFilter = ui::phoneKeyNames;
     mainThread = std::thread([] {
         setup();
         for (;;) loop();
@@ -317,10 +370,12 @@ JNIEXPORT jboolean JNICALL Java_pl_paranav_phone_Core_frame(JNIEnv* env, jclass,
     return JNI_TRUE;
 }
 
-// buttons: 1 KEY short, 2 KEY long, 3 BOOT short, 4 BOOT long (board::Ev values)
+// buttons: 1 KEY short, 2 KEY long, 3 BOOT short, 4 BOOT long
 JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_key(JNIEnv*, jclass, jint ev) {
     board::Event e;
-    e.type = (board::Ev)ev;
+    e.type = ev == 1 ? board::Ev::KeyShort : ev == 2 ? board::Ev::KeyLong : ev == 3 ? board::Ev::BootShort
+             : ev == 4 ? board::Ev::BootLong : board::Ev::None;
+    if (e.type == board::Ev::None) return;
     std::lock_guard<std::mutex> l(mtx);
     events.push_back(e);
 }
@@ -418,6 +473,113 @@ JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_blueflyData(JNIEnv* env, jclas
     bfStatus.tempC = bfParser.temperatureC();
     bfStatus.format = bfParser.format();
     bfStatus.lines = bfParser.lines();
+}
+
+// gestures: type 1 swipe, 2 zoom (pinch), 3 pan (drag)
+JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_gesture(JNIEnv*, jclass, jint type, jint x, jint y, jint dx, jint dy) {
+    board::Event e;
+    e.type = type == 1 ? board::Ev::Swipe : type == 2 ? board::Ev::Zoom : type == 3 ? board::Ev::Pan : board::Ev::None;
+    if (e.type == board::Ev::None) return;
+    e.x = (int16_t)x;
+    e.y = (int16_t)y;
+    e.dx = (int16_t)std::max(-32000, std::min(32000, (int)dx));
+    e.dy = (int16_t)std::max(-32000, std::min(32000, (int)dy));
+    std::lock_guard<std::mutex> l(mtx);
+    // drags come in many small steps: merge with a waiting one
+    if (e.type == board::Ev::Pan && !events.empty() && events.back().type == board::Ev::Pan) {
+        events.back().dx += e.dx;
+        events.back().dy += e.dy;
+        return;
+    }
+    events.push_back(e);
+}
+
+// a file from the app's screens (already written to tmpPath): kind as in uploads (airspace, waypoints,
+// activations, route, profiles, reload); flags 1 = replace, 2 = activate
+JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_installFile(JNIEnv* env, jclass, jstring kind, jstring name, jstring tmp, jint flags) {
+    nav::FileReceiver::Pending p;
+    auto str = [&](jstring j) {
+        const char* c = env->GetStringUTFChars(j, nullptr);
+        std::string r = c ? c : "";
+        if (c) env->ReleaseStringUTFChars(j, c);
+        return r;
+    };
+    p.kind = str(kind);
+    p.name = str(name);
+    p.tmpPath = str(tmp);
+    p.replace = flags & 1;
+    p.activate = flags & 2;
+    std::lock_guard<std::mutex> l(mtx);
+    pending.push_back(p);
+}
+// result of an installed file ("OK END ..." / "ERR ...") or null
+JNIEXPORT jstring JNICALL Java_pl_paranav_phone_Core_takeResult(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> l(mtx);
+    if (results.empty()) return nullptr;
+    std::string r = results.front();
+    results.pop_front();
+    return env->NewStringUTF(r.c_str());
+}
+// menu "Phone": which app screen to open (0 = none)
+JNIEXPORT jint JNICALL Java_pl_paranav_phone_Core_takeRequest(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> l(mtx);
+    if (requests.empty()) return 0;
+    int r = requests.front();
+    requests.pop_front();
+    return r;
+}
+// language of the program (0 pl, 1 en) for the app's own screens
+JNIEXPORT jint JNICALL Java_pl_paranav_phone_Core_lang(JNIEnv*, jclass) { return nav::langEn() ? 1 : 0; }
+
+// OGN (internet): wanted = FANET switched on in the menu
+JNIEXPORT jboolean JNICALL Java_pl_paranav_phone_Core_ognWanted(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> l(mtx);
+    return ognWanted ? JNI_TRUE : JNI_FALSE;
+}
+// state for the SYSTEM screen: 0 off, 1 receiving, 3 error
+JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_ognState(JNIEnv* env, jclass, jint state, jstring err, jint count) {
+    const char* e = err ? env->GetStringUTFChars(err, nullptr) : nullptr;
+    {
+        std::lock_guard<std::mutex> l(mtx);
+        ognStatus.state = state;
+        ognStatus.err = e ? e : "";
+        ognStatus.rx = (uint32_t)count;
+    }
+    if (e) env->ReleaseStringUTFChars(err, e);
+}
+// one aircraft position from OGN -> FANET tracking (+ name once) packets for the traffic list
+JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_ognTraffic(JNIEnv* env, jclass, jint addr, jdouble lat, jdouble lon, jfloat altM,
+                                                           jfloat speedKmh, jfloat climbMs, jfloat headingDeg, jint aircraft,
+                                                           jint ageMs, jstring name) {
+    nav::FanetOwn o;
+    o.lat = lat;
+    o.lon = lon;
+    o.altM = altM;
+    o.speedKmh = speedKmh;
+    o.climbMs = climbMs;
+    o.headingDeg = headingDeg;
+    o.aircraft = (uint8_t)aircraft;
+    o.online = true;
+    fanet::Rx r;
+    r.len = (uint8_t)nav::fanetEncodeTracking(r.data, sizeof r.data, (uint32_t)addr, o);
+    r.ms = millis() - (uint32_t)std::max(0, (int)ageMs);
+    r.rssi = 0;
+    std::string nm;
+    if (name) {
+        const char* c = env->GetStringUTFChars(name, nullptr);
+        nm = c ? c : "";
+        if (c) env->ReleaseStringUTFChars(name, c);
+    }
+    std::lock_guard<std::mutex> l(mtx);
+    if (r.len) ognRx.push_back(r);
+    if (!nm.empty() && std::find(ognNamed.begin(), ognNamed.end(), (uint32_t)addr) == ognNamed.end()) {
+        fanet::Rx n;
+        n.len = (uint8_t)nav::fanetEncodeName(n.data, sizeof n.data, (uint32_t)addr, nm);
+        n.ms = r.ms;
+        if (n.len) ognRx.push_back(n);
+        ognNamed.push_back((uint32_t)addr);
+    }
+    while (ognRx.size() > 400) ognRx.pop_front();
 }
 
 }  // extern "C"

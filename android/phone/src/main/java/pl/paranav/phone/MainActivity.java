@@ -8,7 +8,6 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.location.GnssStatus;
 import android.location.Location;
 import android.location.LocationListener;
@@ -17,30 +16,32 @@ import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.Gravity;
+import android.view.GestureDetector;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
+import pl.paranav.uploader.PhoneLocal;
+
 /**
- * ParaNav Phone: the ParaNav screens full screen in landscape, the same menu and buttons as on the
- * device. KEY / BOOT = the two big buttons on the right or the volume keys (up = KEY, down = BOOT);
- * short press and hold (0.7 s) like on the LilyGO. Touch works as on the device's screen.
- * The picture changes only when the program draws a new frame (e-paper friendly).
+ * ParaNav Phone: the ParaNav screens on the whole screen (landscape), the same program as on the
+ * LilyGO. Touch: tap, swipe left / right = next / previous screen (in the menu: right = back, up /
+ * down = pages), pinch = zoom of the maps and of a saved flight, drag = move a saved flight's map,
+ * long press = menu. Phone buttons: learned in Menu > Phone > Phone buttons (DALEJ, WYBIERZ, WSTECZ,
+ * CEL; default volume up / down = DALEJ / WSTECZ).
  */
 public class MainActivity extends Activity implements LocationListener {
     private static final int LONG_MS = 700;  // src/config.h LONG_PRESS_MS
 
     private ImageView view;
-    private TextView gpsInfo;
     private Bitmap bmp;
     private ByteBuffer buf;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -48,6 +49,11 @@ public class MainActivity extends Activity implements LocationListener {
     private GnssStatus.Callback gnss;
     private int sats = 0;
     private int W, H;
+    private GestureDetector gestures;
+    private ScaleGestureDetector pinch;
+    private float pinchAcc = 1f;
+    private boolean pinching = false;
+    private OgnClient ogn;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -65,32 +71,21 @@ public class MainActivity extends Activity implements LocationListener {
         bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         buf = ByteBuffer.allocateDirect(W * H * 4).order(ByteOrder.nativeOrder());
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.HORIZONTAL);
+        FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.WHITE);
         view = new ImageView(this);
         view.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        view.setOnTouchListener(this::onScreenTouch);
-        root.addView(view, new LinearLayout.LayoutParams(0, -1, 1));
-
-        LinearLayout side = new LinearLayout(this);
-        side.setOrientation(LinearLayout.VERTICAL);
-        side.addView(button("KLAWISZ", Core.KEY_SHORT, Core.KEY_LONG), new LinearLayout.LayoutParams(-1, 0, 1));
-        side.addView(button("BOOT", Core.BOOT_SHORT, Core.BOOT_LONG), new LinearLayout.LayoutParams(-1, 0, 1));
-        gpsInfo = new TextView(this);
-        gpsInfo.setTextColor(Color.BLACK);
-        gpsInfo.setTextSize(12);
-        gpsInfo.setGravity(Gravity.CENTER);
-        side.addView(gpsInfo, new LinearLayout.LayoutParams(-1, -2));
-        int sw = getResources().getDisplayMetrics().widthPixels, sh = getResources().getDisplayMetrics().heightPixels;
-        int land = Math.max(sw, sh), short_ = Math.min(sw, sh);
-        int col = Math.max(dp(64), land - short_ * W / H);  // what the scaled screen leaves free
-        root.addView(side, new LinearLayout.LayoutParams(col, -1));
+        root.addView(view, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
+        setupTouch();
 
         Core.start();
+        // the app's data screens (routes, airspace, profiles) write straight into the program
+        PhoneLocal.setup(new File(want), true);
         h.post(poll);
         h.post(battery);
+        ogn = new OgnClient();
+        ogn.start();
 
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
@@ -104,10 +99,6 @@ public class MainActivity extends Activity implements LocationListener {
                     .setPositiveButton("OK", null).show();
     }
 
-    private int dp(int v) {
-        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
-    }
-
     private void hideBars() {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
@@ -119,7 +110,13 @@ public class MainActivity extends Activity implements LocationListener {
         if (f) hideBars();
     }
 
-    // ---- picture
+    @Override
+    protected void onResume() {
+        super.onResume();
+        PhoneLocal.setup(new File(Core.dataDir()), Core.lang() == 0);  // language may have changed in the menu
+    }
+
+    // ---- picture and requests from the program
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
@@ -135,21 +132,110 @@ public class MainActivity extends Activity implements LocationListener {
                 android.os.Process.killProcess(android.os.Process.myPid());
                 return;
             }
+            int r = Core.takeRequest();  // Menu > Phone
+            if (r != 0) openScreen(r);
             h.postDelayed(this, 100);
         }
     };
 
-    // touch on the picture -> screen coordinates of the program (FIT_CENTER scaling)
-    private boolean onScreenTouch(View v, MotionEvent e) {
-        if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
-        float s = Math.min(v.getWidth() / (float) W, v.getHeight() / (float) H);
-        float x0 = (v.getWidth() - W * s) / 2, y0 = (v.getHeight() - H * s) / 2;
-        int x = Math.round((e.getX() - x0) / s), y = Math.round((e.getY() - y0) / s);
-        if (x >= 0 && y >= 0 && x < W && y < H) Core.tap(x, y);
-        return true;
+    private void openScreen(int r) {
+        PhoneLocal.setup(new File(Core.dataDir()), Core.lang() == 0);
+        Class<?> c = r == 1 ? KeysActivity.class
+                : r == 2 ? pl.paranav.uploader.MainActivity.class
+                : r == 3 ? pl.paranav.uploader.RoutesActivity.class
+                : r == 4 ? pl.paranav.uploader.ProfilesActivity.class : null;
+        if (c != null) startActivity(new Intent(this, c));
     }
 
-    // ---- KEY / BOOT: short press and hold, like the device
+    // ---- touch: tap, swipe, pinch, drag, long press
+    private float scale() {
+        return Math.min(view.getWidth() / (float) W, view.getHeight() / (float) H);
+    }
+
+    private int sx(float x) {
+        float s = scale();
+        return Math.round((x - (view.getWidth() - W * s) / 2) / s);
+    }
+
+    private int sy(float y) {
+        float s = scale();
+        return Math.round((y - (view.getHeight() - H * s) / 2) / s);
+    }
+
+    private void setupTouch() {
+        gestures = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onDown(MotionEvent e) {
+                return true;
+            }
+
+            @Override
+            public boolean onSingleTapUp(MotionEvent e) {
+                int x = sx(e.getX()), y = sy(e.getY());
+                if (x >= 0 && y >= 0 && x < W && y < H) Core.tap(x, y);
+                return true;
+            }
+
+            @Override
+            public void onLongPress(MotionEvent e) {
+                if (!pinching) Core.key(Core.KEY_LONG);  // = WYBIERZ (menu)
+            }
+
+            @Override
+            public boolean onScroll(MotionEvent e1, MotionEvent e2, float dX, float dY) {
+                if (pinching || e1 == null) return true;
+                float s = scale();
+                Core.gesture(Core.PAN, sx(e1.getX()), sy(e1.getY()), Math.round(-dX / s), Math.round(-dY / s));
+                return true;
+            }
+
+            @Override
+            public boolean onFling(MotionEvent e1, MotionEvent e2, float vX, float vY) {
+                if (pinching || e1 == null) return false;
+                float dx = e2.getX() - e1.getX(), dy = e2.getY() - e1.getY();
+                float min = view.getWidth() * 0.12f;
+                if (Math.abs(dx) > Math.abs(dy) * 1.5f && Math.abs(dx) > min)
+                    Core.gesture(Core.SWIPE, sx(e1.getX()), sy(e1.getY()), dx < 0 ? -1 : 1, 0);
+                else if (Math.abs(dy) > Math.abs(dx) * 1.5f && Math.abs(dy) > min)
+                    Core.gesture(Core.SWIPE, sx(e1.getX()), sy(e1.getY()), 0, dy < 0 ? -1 : 1);
+                return true;
+            }
+        });
+        gestures.setIsLongpressEnabled(true);
+        pinch = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override
+            public boolean onScaleBegin(ScaleGestureDetector d) {
+                pinching = true;
+                pinchAcc = 1f;
+                return true;
+            }
+
+            @Override
+            public boolean onScale(ScaleGestureDetector d) {
+                pinchAcc *= d.getScaleFactor();
+                int x = sx(d.getFocusX()), y = sy(d.getFocusY());
+                // one zoom step per doubling / halving of the finger distance
+                while (pinchAcc > 1.6f) {
+                    Core.gesture(Core.ZOOM, x, y, 1, 0);
+                    pinchAcc /= 1.6f;
+                }
+                while (pinchAcc < 1 / 1.6f) {
+                    Core.gesture(Core.ZOOM, x, y, -1, 0);
+                    pinchAcc *= 1.6f;
+                }
+                return true;
+            }
+        });
+        view.setOnTouchListener((v, e) -> {
+            pinch.onTouchEvent(e);
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) pinching = false;
+            if (e.getPointerCount() > 1) pinching = true;
+            gestures.onTouchEvent(e);
+            return true;
+        });
+    }
+
+    // ---- phone buttons: DALEJ / WSTECZ short + hold, WYBIERZ, CEL
     private final class Press {
         final int shortEv, longEv;
         boolean down, longSent;
@@ -180,60 +266,35 @@ public class MainActivity extends Activity implements LocationListener {
         }
     }
 
-    private final Press keyP = new Press(Core.KEY_SHORT, Core.KEY_LONG), bootP = new Press(Core.BOOT_SHORT, Core.BOOT_LONG);
-
-    private View button(String label, int shortEv, int longEv) {
-        Press p = shortEv == Core.KEY_SHORT ? keyP : bootP;
-        TextView b = new TextView(this);
-        b.setText(label);
-        b.setTextSize(18);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(Color.BLACK);
-        b.setGravity(Gravity.CENTER);
-        b.setBackgroundColor(Color.rgb(230, 230, 230));
-        b.setOnTouchListener((v, e) -> {
-            int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) {
-                p.press();
-                v.setBackgroundColor(Color.rgb(160, 160, 160));
-            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                p.release();
-                v.setBackgroundColor(Color.rgb(230, 230, 230));
-            }
-            return true;
-        });
-        return b;
-    }
+    private final Press nextP = new Press(Core.KEY_SHORT, Core.KEY_LONG), backP = new Press(Core.BOOT_SHORT, Core.BOOT_LONG);
 
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
-        if (code == KeyEvent.KEYCODE_VOLUME_UP) {
-            keyP.press();
-            return true;
+        int f = Keys.function(this, code);
+        if (f == Keys.NONE) return super.onKeyDown(code, e);
+        if (e.getRepeatCount() > 0) return true;
+        switch (f) {
+            case Keys.NEXT: nextP.press(); break;
+            case Keys.BACK: backP.press(); break;
+            case Keys.SELECT: Core.key(Core.KEY_LONG); break;
+            case Keys.TARGET: Core.key(Core.BOOT_LONG); break;
+            default: break;
         }
-        if (code == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            bootP.press();
-            return true;
-        }
-        return super.onKeyDown(code, e);
+        return true;
     }
 
     @Override
     public boolean onKeyUp(int code, KeyEvent e) {
-        if (code == KeyEvent.KEYCODE_VOLUME_UP) {
-            keyP.release();
-            return true;
-        }
-        if (code == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            bootP.release();
-            return true;
-        }
-        return super.onKeyUp(code, e);
+        int f = Keys.function(this, code);
+        if (f == Keys.NONE) return super.onKeyUp(code, e);
+        if (f == Keys.NEXT) nextP.release();
+        if (f == Keys.BACK) backP.release();
+        return true;
     }
 
     @Override
     public void onBackPressed() {
-        Core.key(Core.BOOT_SHORT);  // "back" = BOOT short (closes menus); the app keeps running
+        Core.key(Core.BOOT_SHORT);  // system "back" = WSTECZ (closes menus); the app keeps running
     }
 
     // ---- battery
@@ -266,16 +327,14 @@ public class MainActivity extends Activity implements LocationListener {
                 }
             };
             lm.registerGnssStatusCallback(gnss, h);
-            gpsInfo.setText("GPS…");
         } catch (SecurityException e) {
-            gpsInfo.setText("brak zgody GPS");
+            // no permission: the program shows "no GPS"
         }
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] p, int[] r) {
         if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) startGps();
-        else gpsInfo.setText("brak zgody GPS");
     }
 
     @Override
@@ -286,13 +345,12 @@ public class MainActivity extends Activity implements LocationListener {
         boolean brg = l.hasBearing() && l.hasSpeed() && l.getSpeed() > 1.5f;
         Core.gps(l.getLatitude(), l.getLongitude(), alt, l.hasSpeed() ? l.getSpeed() : 0, l.getBearing(), brg,
                 l.hasAccuracy() ? l.getAccuracy() : 50, sats, l.getTime());
-        gpsInfo.setText(String.format(java.util.Locale.ROOT, "GPS %d\n±%.0f m", sats, l.hasAccuracy() ? l.getAccuracy() : 0f));
+        OgnClient.lat = l.getLatitude();
+        OgnClient.lon = l.getLongitude();
     }
 
     @Override
-    public void onProviderDisabled(String p) {
-        gpsInfo.setText("włącz lokalizację");
-    }
+    public void onProviderDisabled(String p) {}
 
     @Override
     public void onProviderEnabled(String p) {}
@@ -304,6 +362,7 @@ public class MainActivity extends Activity implements LocationListener {
     protected void onDestroy() {
         h.removeCallbacks(poll);
         h.removeCallbacks(battery);
+        if (ogn != null) ogn.shutdown();
         if (lm != null) {
             lm.removeUpdates(this);
             if (gnss != null) lm.unregisterGnssStatusCallback(gnss);

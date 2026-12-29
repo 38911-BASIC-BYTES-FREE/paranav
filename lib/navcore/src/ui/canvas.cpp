@@ -266,7 +266,14 @@ void Canvas::drawGlyph(int x, int y, const Font& f, const Glyph* g, uint8_t c) {
             if (b[r * bpr + (k >> 3)] & (0x80 >> (k & 7))) px(x + g->xo + k, y + g->yo + r, c);
 }
 
+std::string (*Canvas::textFilter)(const char*) = nullptr;
+
 int Canvas::textWidth(const char* s, const Font& f) {
+    std::string filtered;
+    if (textFilter) {
+        filtered = textFilter(s);
+        s = filtered.c_str();
+    }
     int w = 0;
     while (*s) {
         uint32_t cp = utf8Next(s);
@@ -278,6 +285,11 @@ int Canvas::textWidth(const char* s, const Font& f) {
 }
 
 int Canvas::text(int x, int y, const char* s, const Font& f, uint8_t c, Align a) {
+    std::string filtered;
+    if (textFilter) {
+        filtered = textFilter(s);
+        s = filtered.c_str();
+    }
     int w = textWidth(s, f);
     if (a == CENTER) x -= w / 2;
     else if (a == RIGHT) x -= w;

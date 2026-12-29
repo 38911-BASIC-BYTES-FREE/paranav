@@ -114,9 +114,13 @@ final class Store {
         }
     }
 
+    /** ParaNav Phone: the program's data folder (airspace/, waypoints/) instead of the copies sent to the device. */
+    static volatile File localData;
+
     static List<OpenAir.Zone> loadAirspace(Context c) {
         List<OpenAir.Zone> out = new ArrayList<>();
-        File[] fs = dir(c, OVL_AIRSPACE).listFiles();
+        File[] fs = localData != null ? new File(localData, "airspace").listFiles((d, n) -> n.toLowerCase().endsWith(".txt")
+                && !n.equalsIgnoreCase("activations.txt")) : dir(c, OVL_AIRSPACE).listFiles();
         if (fs != null)
             for (File f : fs) {
                 try {
@@ -130,7 +134,8 @@ final class Store {
 
     static List<CupFile.Wpt> loadWaypoints(Context c) {
         List<CupFile.Wpt> out = new ArrayList<>();
-        File[] fs = dir(c, OVL_WAYPOINTS).listFiles();
+        File[] fs = localData != null ? new File(localData, "waypoints").listFiles((d, n) -> n.toLowerCase().endsWith(".cup"))
+                : dir(c, OVL_WAYPOINTS).listFiles();
         if (fs != null)
             for (File f : fs) {
                 try {

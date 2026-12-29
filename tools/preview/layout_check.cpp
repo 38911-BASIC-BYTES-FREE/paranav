@@ -27,6 +27,7 @@
 #include "ui/canvas.h"
 #include "ui/help.h"
 #include "ui/menu.h"
+#include "ui/keynames.h"
 #include "ui/screens.h"
 #include "waypoints.h"
 
@@ -497,6 +498,7 @@ DC 2
 int main(int argc, char** argv) {
     if (const char* l = std::getenv("PARANAV_LANG"))
         if (std::string(l) == "en") nav::setLang(nav::Lang::EN);
+    if (std::getenv("PARANAV_PHONE_NAMES")) ui::Canvas::textFilter = ui::phoneKeyNames;  // ParaNav Phone button names
     std::string sd = argc > 1 ? argv[1] : "sd_card";
     std::string menuLabels = argc > 2 ? argv[2] : "/tmp/menu_labels.txt";
     World w;

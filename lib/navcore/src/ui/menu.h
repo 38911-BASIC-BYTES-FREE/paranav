@@ -87,6 +87,7 @@ public:
     // Returns true if something changed that needs saving
     bool handleKey(Key k);
     bool handleTap(int x, int y);
+    bool handlePage(int dir);  // swipe (phone): +1 next page of the list / text, -1 previous
     void draw(Canvas& c) const;
     // Short description of where the user is (for crash breadcrumbs), e.g. "MENU>Fuel>[Fuel flow] edit"
     std::string describe() const;

@@ -18,11 +18,16 @@ enum class Ev : uint8_t {
     PowerArm,     // both buttons held for 1 s  -> show "hold to power off"
     PowerCancel,  // released before 3 s
     PowerOff,     // both buttons held for 3 s
-    BothShort     // both buttons pressed together and released before 1 s -> backlight toggle
+    BothShort,    // both buttons pressed together and released before 1 s -> backlight toggle
+    // touch gestures (ParaNav Phone; the LilyGO touch panel reports taps only)
+    Swipe,        // dx = -1 finger moved left, +1 right; dy = -1 up, +1 down
+    Zoom,         // pinch: dx = +1 zoom in, -1 out; x, y = the centre of the fingers
+    Pan           // drag: dx, dy = movement in screen pixels; x, y = where it started
 };
 struct Event {
     Ev type = Ev::None;
     int16_t x = 0, y = 0;  // for Tap, in logical screen coordinates
+    int16_t dx = 0, dy = 0;  // Swipe / Zoom / Pan
 };
 void inputStart(bool flip180);
 void inputSetFlip(bool flip180);

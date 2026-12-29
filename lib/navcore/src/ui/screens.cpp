@@ -2302,6 +2302,14 @@ bool flightViewZoom(FlightView& v, int dir) {
     return true;
 }
 
+bool flightViewPan(FlightView& v, int x, int y, int dx, int dy) {
+    if (x < FMX || x >= FMX + FMW || y < FMY || y >= FMY + FMH) return false;
+    v.cx -= dx;
+    v.cy -= dy;
+    v.mapMoved = true;
+    return true;
+}
+
 FlightViewAction flightViewTap(FlightView& v, int x, int y) {
     if (!v.log) return FV_NONE;
     if (v.askDelete) {  // [ CANCEL ] [ DELETE ]

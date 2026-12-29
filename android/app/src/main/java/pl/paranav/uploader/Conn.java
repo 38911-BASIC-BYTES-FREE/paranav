@@ -10,16 +10,20 @@ final class Conn {
     static volatile BleLink link;
     static volatile Uploader uploader;
     static volatile String banner = "";
+    /** ParaNav Phone: no Bluetooth - "uploads" go straight into the program running in this phone. */
+    static volatile boolean local;
     /** All BLE work runs here, one job at a time. */
     static final ExecutorService worker = Executors.newSingleThreadExecutor();
 
     static boolean connected() {
+        if (local) return uploader != null;
         BleLink l = link;
         return l != null && l.isConnected() && uploader != null;
     }
 
     /** Firmware version as a number (0.5.0 -> 500). */
     static int firmware() {
+        if (local) return 999999;
         return Uploader.firmwareVersion(banner);
     }
 
@@ -29,6 +33,7 @@ final class Conn {
     }
 
     static void close() {
+        if (local) return;
         BleLink l = link;
         if (l != null) l.close();
         link = null;

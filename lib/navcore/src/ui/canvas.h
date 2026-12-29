@@ -37,6 +37,9 @@ public:
     Canvas(uint8_t* fb) : fb_(fb) {}
     void setFlip(bool f) { flip_ = f; }
     static std::vector<DebugBox>* debugSink;
+    // Optional rewrite of every drawn / measured text (ParaNav Phone: button names DALEJ / WYBIERZ /
+    // WSTECZ / CEL instead of KLAWISZ / BOOT). nullptr on the device.
+    static std::string (*textFilter)(const char*);
     uint8_t* fb() { return fb_; }
 
     void clear(uint8_t c = WHITE);
