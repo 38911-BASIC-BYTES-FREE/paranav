@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private Button connectBtn;
     private ProgressBar progress;
     private CheckBox replAirspace, replWaypoints, replRoute;
+    private TextView ofmInfo;
     private EditText activations;
     private final List<View> needConnection = new ArrayList<>();
 
@@ -91,6 +92,20 @@ public class MainActivity extends Activity {
         root.addView(section(Tr.t("Strefy (OpenAir, plik .txt)", "Airspace (OpenAir, .txt file)")));
         replAirspace = check(Tr.t("Zastąp poprzednie strefy", "Replace previous airspace"), true);
         root.addView(replAirspace);
+        root.addView(guarded(button(Tr.t("Pobierz aktualne strefy (open flightmaps) i wyślij",
+                "Download current airspace (open flightmaps) and send"), v -> downloadAirspace())));
+        ofmInfo = text("", 13, false);
+        root.addView(ofmInfo);
+        CheckBox ofmEmb = check(Tr.t("Z pasem przygranicznym (strefy sąsiadów przy granicy)",
+                "With the border strip (the neighbours' airspace along the border)"), AirspaceUpdate.embedded(this));
+        ofmEmb.setOnCheckedChangeListener((b2, on) -> AirspaceUpdate.setEmbedded(this, on));
+        root.addView(ofmEmb);
+        CheckBox ofmAuto = check(Conn.local ? Tr.t("Pobieraj sam przy starcie, gdy zacznie się nowy cykl AIRAC",
+                "Download by itself at start when a new AIRAC cycle begins")
+                : Tr.t("Proponuj aktualizację po połączeniu, gdy zacznie się nowy cykl AIRAC",
+                "Offer an update after connecting when a new AIRAC cycle begins"), AirspaceUpdate.auto(this));
+        ofmAuto.setOnCheckedChangeListener((b2, on) -> AirspaceUpdate.setAuto(this, on));
+        root.addView(ofmAuto);
         root.addView(guarded(button(Tr.t("Wybierz plik stref i wyślij", "Choose airspace file and send"), v -> pick(REQ_FILE_AIRSPACE))));
 
         root.addView(section(Tr.t("Aktywacje stref na dziś (AUP)", "Today's airspace activations (AUP)")));
@@ -126,6 +141,7 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(root);
         setContentView(sv);
+        showOfmInfo();
         if (Conn.local) {  // ParaNav Phone: the data go straight into the program on this phone
             title.setText(Tr.t("ParaNav – strefy, punkty, trasy", "ParaNav – airspace, waypoints, routes"));
             connectBtn.setVisibility(View.GONE);
@@ -276,6 +292,7 @@ public class MainActivity extends Activity {
                 setStatus(Tr.t("Połączono: ", "Connected: ") + hello.replace("PARANAV 1", "ParaNav, firmware"));
                 logLine(Tr.t("Połączono (pakiet ", "Connected (packet ") + link.maxPacket() + " B).");
                 setConnected(true);
+                if (AirspaceUpdate.due(this)) runOnUiThread(this::offerAirspaceUpdate);
             } catch (Exception e) {
                 if (link != null) link.close();
                 setConnected(false);
@@ -403,6 +420,34 @@ public class MainActivity extends Activity {
             case Proto.KIND_ACTIVATIONS: return Tr.t("aktywacji", "activations");
             default: return Tr.t("punktów", "waypoints");
         }
+    }
+
+    // ------------------------------------------------------------------ airspace from open flightmaps
+    private void showOfmInfo() {
+        runOnUiThread(() -> ofmInfo.setText(Tr.t("Pobrane: ", "Downloaded: ") + AirspaceUpdate.describe(this)
+                + Tr.t(".  Bieżący cykl: ", ".  Current cycle: ") + AirspaceDownload.currentCycle()
+                + Tr.t(". Źródło: www.openflightmaps.org (nowy plik co 28 dni).", ". Source: www.openflightmaps.org (a new file every 28 days).")));
+    }
+
+    private void offerAirspaceUpdate() {
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this)
+                .setTitle(Tr.t("Nowy cykl AIRAC ", "New AIRAC cycle ") + AirspaceDownload.currentCycle())
+                .setMessage(Tr.t("Pobrać aktualne strefy z open flightmaps i wysłać do ParaNav? (", "Download the current airspace from open flightmaps and send it to ParaNav? (")
+                        + AirspaceUpdate.describe(this) + ")")
+                .setPositiveButton(Tr.t("Pobierz i wyślij", "Download and send"), (d, w) -> downloadAirspace())
+                .setNegativeButton(Tr.t("Nie teraz", "Not now"), null)
+                .show();
+    }
+
+    private void downloadAirspace() {
+        setBusy(true);
+        logLine(Tr.t("Pobieram strefy z open flightmaps…", "Downloading airspace from open flightmaps…"));
+        AirspaceUpdate.run(this, replAirspace.isChecked(), this::logLine, (ok, msg) -> {
+            logLine(ok ? "OK: " + msg : Tr.t("Błąd: ", "Error: ") + msg);
+            showOfmInfo();
+            setBusy(false);
+        });
     }
 
     // ------------------------------------------------------------------ activations

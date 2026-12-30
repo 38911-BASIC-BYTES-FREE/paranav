@@ -346,12 +346,30 @@ bool AirspaceDb::isScheduledType(const Airspace& a) {
     return false;
 }
 
+// Does an activation entry (e.g. "EPTR112B") name this zone? Old style files start the name with the designator
+// ("EPTR112B", "EPTR112B KRAKOW"); openflightmaps puts the type first ("TRA EPTR112B 126.505") and splits some
+// designators ("EP R13 KARKONOSKI PARK", "MRT 117"). So a whole word of the name, or two neighbouring words joined,
+// must equal the entry - "EPTR7" never matches "EPTR77". "EPMRT117" (AUP style) also matches "MRT 117".
 static bool nameMatches(const std::string& zoneName, const std::string& token) {
     std::string z = upper(zoneName), t = upper(token);
-    if (z.rfind(t, 0) != 0) return false;
-    if (z.size() == t.size()) return true;
-    char next = z[t.size()];
-    return !std::isalnum((unsigned char)next);
+    if (t.empty()) return false;
+    if (z.rfind(t, 0) == 0 && (z.size() == t.size() || !std::isalnum((unsigned char)z[t.size()]))) return true;
+    std::vector<std::string> w;
+    std::string cur;
+    for (char c : z) {
+        if (std::isalnum((unsigned char)c)) cur += c;
+        else if (!cur.empty()) w.push_back(cur), cur.clear();
+    }
+    if (!cur.empty()) w.push_back(cur);
+    std::string t2 = t.rfind("EPMRT", 0) == 0 ? t.substr(2) : std::string();
+    for (size_t i = 0; i < w.size(); i++) {
+        if (w[i] == t || (!t2.empty() && w[i] == t2)) return true;
+        if (i + 1 < w.size()) {
+            std::string j = w[i] + w[i + 1];
+            if (j == t || (!t2.empty() && j == t2)) return true;
+        }
+    }
+    return false;
 }
 
 int AirspaceDb::loadActivations(const char* path) {

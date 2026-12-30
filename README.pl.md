@@ -277,7 +277,7 @@ Aplikacja w katalogu `android/` (instrukcja budowania: `android/README.pl.md`) w
 Przykładowe (fikcyjne!) pliki są w katalogu `sd_card/`.
 
 ### Skąd brać dane
-* **Strefy (OpenAir)**: [openAIP](https://www.openaip.net) – eksport dla Polski w formacie OpenAir; albo plik Ryszarda Lewandowskiego z lotnik.org (link na [soaringweb.org/SUA/PL](https://soaringweb.org/SUA/PL)). Aktualizuj co cykl AIRAC (28 dni).
+* **Strefy (OpenAir)**: najprościej z aplikacji – przycisk **„Pobierz aktualne strefy (open flightmaps) i wyślij”** pobiera polskie strefy z [open flightmaps](https://www.openflightmaps.org) dla bieżącego cyklu AIRAC (plik `openflightmaps_ep.txt`, ok. 890 stref, opcjonalnie z pasem stref sąsiadów przy granicy) i wysyła je do ParaNav; po połączeniu aplikacja sama proponuje aktualizację, gdy zacznie się nowy cykl (co 28 dni). ParaNav Phone pobiera je sam przy starcie. Plik OFM ma nazwy typu „TRA EPTR112B 126.505” – aktywacje (`EPTR112B 0800-1200`) pasują do nich tak samo jak do starych nazw. Inne źródła: [openAIP](https://www.openaip.net) (eksport dla Polski w formacie OpenAir) albo plik z lotnik.org.
 * **Aktywacje (AUP/UUP)**: strefy TRA/TSA/EPR/EPD/MRT są aktywowane dziennie. Na razie przepisujesz je do `activations.txt` (np. z aplikacji „AUP w Polsce” lub serwisu PANSA). Bez tego pliku takie strefy mają status „AKT.?” i są traktowane jak aktywne (bezpieczniej).
   ```
   date=2026-11-16

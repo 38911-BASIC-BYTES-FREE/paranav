@@ -24,11 +24,13 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.Toast;
 
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
+import pl.paranav.uploader.AirspaceUpdate;
 import pl.paranav.uploader.PhoneLocal;
 
 /**
@@ -86,6 +88,10 @@ public class MainActivity extends Activity implements LocationListener {
         h.post(battery);
         ogn = new OgnClient();
         ogn.start();
+        // new AIRAC cycle: current airspace from open flightmaps by itself (Menu > Phone > airspace: on / off)
+        h.postDelayed(() -> {
+            if (AirspaceUpdate.due(this)) updateAirspace(false);
+        }, 5000);
 
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
@@ -152,11 +158,33 @@ public class MainActivity extends Activity implements LocationListener {
 
     private void openScreen(int r) {
         PhoneLocal.setup(new File(Core.dataDir()), Core.lang() == 0);
+        if (r == 5) {
+            updateAirspace(true);
+            return;
+        }
         Class<?> c = r == 1 ? KeysActivity.class
                 : r == 2 ? pl.paranav.uploader.MainActivity.class
                 : r == 3 ? pl.paranav.uploader.RoutesActivity.class
                 : r == 4 ? pl.paranav.uploader.ProfilesActivity.class : null;
         if (c != null) startActivity(new Intent(this, c));
+    }
+
+    // ---- airspace from open flightmaps (manual: Menu > Phone; automatic: once per AIRAC cycle)
+    private boolean airspaceBusy;
+
+    private void updateAirspace(boolean manual) {
+        if (airspaceBusy) return;
+        airspaceBusy = true;
+        boolean pl = Core.lang() == 0;
+        if (manual) toast(pl ? "Pobieram strefy z open flightmaps…" : "Downloading airspace from open flightmaps…");
+        AirspaceUpdate.run(this, true, null, (ok, msg) -> runOnUiThread(() -> {
+            airspaceBusy = false;
+            if (ok || manual) toast(ok ? msg : (pl ? "Nie pobrano stref: " : "Airspace not downloaded: ") + msg);
+        }));
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
     }
 
     // ---- touch: tap, swipe, pinch, drag, long press

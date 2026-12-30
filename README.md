@@ -277,7 +277,7 @@ The app in `android/` (build instructions: `android/README.md`) sends airspace (
 Example (fictional!) files are in `sd_card/`.
 
 ### Where to get the data
-* **Airspace (OpenAir)**: [openAIP](https://www.openaip.net) – export your country in OpenAir format; for Poland also the file by Ryszard Lewandowski at lotnik.org (link at [soaringweb.org/SUA/PL](https://soaringweb.org/SUA/PL)). Update every AIRAC cycle (28 days).
+* **Airspace (OpenAir)**: easiest from the app – **"Download current airspace (open flightmaps) and send"** fetches the Polish airspace from [open flightmaps](https://www.openflightmaps.org) for the current AIRAC cycle (file `openflightmaps_ep.txt`, about 890 zones, optionally with the neighbours' airspace along the border) and sends it to ParaNav; after connecting the app offers an update when a new cycle begins (every 28 days). ParaNav Phone downloads it by itself at start. OFM names look like "TRA EPTR112B 126.505" – activations (`EPTR112B 0800-1200`) match them just like the old names. Other sources: [openAIP](https://www.openaip.net) (OpenAir export of your country) or for Poland the file at lotnik.org.
 * **Activations (AUP/UUP)**: TRA/TSA/EPR/EPD/MRT areas are activated daily. For now you type them into `activations.txt` (in Poland e.g. from the "AUP w Polsce" app or the PANSA website) or in the Android app. Without this file such areas have the status "ACT.?" and are treated as active (the safer choice).
   ```
   date=2026-11-16

@@ -4,7 +4,7 @@
 
 A simple app (Java, no extra libraries, Android 8.0+) that connects to ParaNav over Bluetooth LE and sends:
 
-* airspace – an OpenAir `.txt` file chosen on the phone ("Replace previous airspace" option),
+* airspace – **downloaded from open flightmaps** for the current AIRAC cycle (one button; after connecting the app offers an update when a new cycle begins; "border strip" option) or an OpenAir `.txt` file chosen on the phone (the "Replace previous airspace" option applies to both),
 * today's airspace activations – typed in the app (`EPTR12 0800-1500`, UTC),
 * waypoints and route – SeeYou `.cup` files,
 * gear profiles (wing, take-off mass, engine) – edited on the phone and sent as `profiles.ini`, choosing the active profile,

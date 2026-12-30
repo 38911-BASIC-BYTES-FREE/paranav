@@ -15,6 +15,10 @@ tylko sprzęt.
   **WYBIERZ** – menu, wybór, zapis, lewy górny (vol up) **WSTECZ** – poprzedni ekran / pozycja,
   lewy dolny (F9) **CEL** – do startu, wyjście. Inne przypisanie: **Menu → Telefon → Przyciski
   telefonu** (dotknij funkcji, naciśnij przycisk). Wszystkie podpowiedzi na ekranach używają tych nazw.
+* **Strefy z open flightmaps:** przy starcie, gdy zaczął się nowy cykl AIRAC (co 28 dni) i jest internet,
+  telefon sam pobiera aktualne polskie strefy z www.openflightmaps.org i je instaluje (zastępują poprzednie
+  pliki stref; komunikat „Strefy AIRAC 2613 zainstalowane: 890”). Ręcznie: **Menu → Telefon → Pobierz
+  aktualne strefy**. Wyłączenie automatu i „pas przygraniczny”: Menu → Telefon → Strefy, aktywacje i punkty.
 * **Menu → Telefon:** planowanie i edycja tras na mapie, strefy (OpenAir), aktywacje na dziś, punkty,
   profile sprzętu – te same ekrany co w aplikacji do zarządzania urządzeniem, ale pliki trafiają od razu
   do programu w telefonie (sprawdzenie, wczytanie, aktywna trasa).

@@ -1001,11 +1001,13 @@ static ui::MenuItem menuFlights() {
 
 #ifdef PARANAV_PHONE
 // ParaNav Phone: screens of the app itself (platform.cpp hands the request to the Java side)
-void phoneRequest(int what);  // 1 buttons, 2 airspace / waypoints / activations, 3 routes, 4 gear profiles
+void phoneRequest(int what);  // 1 buttons, 2 airspace / waypoints / activations, 3 routes, 4 gear profiles,
+                              // 5 download the current airspace (open flightmaps)
 __attribute__((noinline)) static ui::MenuItem menuPhone() {
     using M = ui::MenuItem;
     std::vector<M> v;
     v.push_back(M::act(TR("Trasy: planuj i edytuj na mapie", "Routes: plan and edit on the map"), [] { phoneRequest(3); }, true));
+    v.push_back(M::act(TR("Pobierz aktualne strefy (openflightmaps)", "Download current airspace (openflightmaps)"), [] { phoneRequest(5); }, true));
     v.push_back(M::act(TR("Strefy, aktywacje i punkty", "Airspace, activations and waypoints"), [] { phoneRequest(2); }, true));
     v.push_back(M::act(TR("Profile sprzętu", "Gear profiles"), [] { phoneRequest(4); }, true));
     v.push_back(M::act(TR("Przyciski telefonu", "Phone buttons"), [] { phoneRequest(1); }, true));

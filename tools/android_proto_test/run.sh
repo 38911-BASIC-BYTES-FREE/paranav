@@ -26,3 +26,6 @@ java -cp /tmp/proto_test pl.paranav.uploader.ProfilesTest /tmp/proto_test/profil
 g++ -std=c++17 -O1 -Ilib/navcore/src tools/android_proto_test/profiles_check.cpp lib/navcore/src/profiles.cpp lib/navcore/src/settings.cpp \
   -o /tmp/proto_test/profiles_check
 /tmp/proto_test/profiles_check /tmp/proto_test/profiles.ini
+# open flightmaps airspace: AIRAC cycles and the zip (live download only with PARANAV_LIVE=1)
+javac -d /tmp/proto_test $J/Tr.java $J/Proto.java $J/AirspaceDownload.java tools/android_proto_test/AirspaceTest.java
+java -cp /tmp/proto_test pl.paranav.uploader.AirspaceTest ${PARANAV_LIVE:+live /tmp/proto_test/ofm.txt}

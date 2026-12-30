@@ -264,6 +264,32 @@ static void testAirspace() {
     hits = db.check(q2);
     for (auto& h : hits)
         if (h.idx == 1) CHECK(h.level == 0 && !h.active);
+
+    // openflightmaps names: type first, frequencies after, split designators (CRLF, trailing spaces)
+    f = std::fopen("/tmp/paranav_ofm.txt", "w");
+    std::fprintf(f,
+                 "* OFM\r\nAC G   \r\nAN TRA EPTR112B 126.505\r\nAH FL 95\r\nAL GND\r\nDP 50:00:00 N 019:00:00 E\r\n"
+                 "DP 50:10:00 N 019:00:00 E\r\nDP 50:10:00 N 019:10:00 E\r\n"
+                 "AC R\r\nAN EP R13 KARKONOSKI PARK\r\nAH 1000ft AGL\r\nAL GND\r\nDP 50:00:00 N 015:00:00 E\r\n"
+                 "DP 50:10:00 N 015:00:00 E\r\nDP 50:10:00 N 015:10:00 E\r\n"
+                 "AC R\r\nAN MRT 117\r\nAH 1000ft AGL\r\nAL GND\r\nDP 51:00:00 N 015:00:00 E\r\n"
+                 "DP 51:10:00 N 015:00:00 E\r\nDP 51:10:00 N 015:10:00 E\r\n"
+                 "AC G\r\nAN TRA EPTR112 119.0\r\nAH FL 95\r\nAL GND\r\nDP 52:00:00 N 019:00:00 E\r\n"
+                 "DP 52:10:00 N 019:00:00 E\r\nDP 52:10:00 N 019:10:00 E\r\n");
+    std::fclose(f);
+    AirspaceDb ofm;
+    CHECK(ofm.loadOpenAir("/tmp/paranav_ofm.txt") == 4);
+    const auto& oz = ofm.zones();
+    CHECK(oz.size() == 4 && oz[0].cls == "G" && oz[0].upper.ref == AltLimit::FL);
+    f = std::fopen("/tmp/paranav_act.txt", "w");
+    std::fprintf(f, "date=2026-12-30\nEPTR112B 0800-1200\nEPR13 0000-2359\nEPMRT117 1000-1100\n");
+    std::fclose(f);
+    CHECK(ofm.loadActivations("/tmp/paranav_act.txt") == 3);  // EPTR112B must not switch on EPTR112
+    CHECK(ofm.activationNow(oz[0], 9 * 3600, 20261230) == Activation::Active);
+    CHECK(ofm.activationNow(oz[1], 9 * 3600, 20261230) == Activation::Active);
+    CHECK(ofm.activationNow(oz[2], 9 * 3600, 20261230) == Activation::Inactive);
+    CHECK(ofm.activationNow(oz[2], 10 * 3600 + 1800, 20261230) == Activation::Active);
+    CHECK(ofm.activationNow(oz[3], 9 * 3600, 20261230) == Activation::Inactive);
 }
 
 // saved flights: list (newest first), read with statistics, delete IGC + GPX

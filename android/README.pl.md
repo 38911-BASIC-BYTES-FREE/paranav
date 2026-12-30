@@ -6,7 +6,7 @@ Język aplikacji: polski, gdy telefon jest ustawiony na polski, w pozostałych p
 
 Prosta aplikacja (Java, bez dodatkowych bibliotek, Android 8.0+), która łączy się z ParaNav przez Bluetooth LE i wysyła:
 
-* strefy – plik OpenAir `.txt` wybrany z telefonu (opcja „Zastąp poprzednie strefy”),
+* strefy – **pobrane z open flightmaps** dla bieżącego cyklu AIRAC (jeden przycisk; po połączeniu aplikacja proponuje aktualizację, gdy zacznie się nowy cykl; opcja „z pasem przygranicznym”) albo plik OpenAir `.txt` wybrany z telefonu (opcja „Zastąp poprzednie strefy” dotyczy obu),
 * aktywacje stref na dziś – wpisywane w aplikacji (`EPTR12 0800-1500`, czas UTC),
 * punkty i trasę – pliki SeeYou `.cup`,
 * profile sprzętu (skrzydło, masa startowa, napęd) – edycja w telefonie i wysyłanie jako `profiles.ini`, z wyborem aktywnego profilu,
