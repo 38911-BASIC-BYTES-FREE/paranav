@@ -12,6 +12,9 @@ namespace ui {
 constexpr int W = 960;
 constexpr int H = 540;
 constexpr uint8_t BLACK = 0, DARK = 5, GRAY = 9, LIGHT = 12, WHITE = 15;
+// Colours (ParaNav Phone, colour e-paper): drawn pixels get the current pen colour; black becomes the colour,
+// white stays white, greys in between. On the device (no colour plane) the pen does nothing.
+constexpr uint8_t COL_NONE = 0, COL_RED = 1;
 
 enum Align { LEFT, CENTER, RIGHT };
 enum Pattern {
@@ -40,6 +43,9 @@ public:
     // Optional rewrite of every drawn / measured text (ParaNav Phone: button names DALEJ / WYBIERZ /
     // WSTECZ / CEL instead of KLAWISZ / BOOT). nullptr on the device.
     static std::string (*textFilter)(const char*);
+    // Colour of every pixel (W x H, physical order like the framebuffer); nullptr = greyscale only.
+    static uint8_t* colourPlane;
+    static uint8_t pen;  // colour given to the pixels drawn now (COL_NONE / COL_RED)
     uint8_t* fb() { return fb_; }
 
     void clear(uint8_t c = WHITE);
@@ -49,6 +55,7 @@ public:
         uint8_t* p = &fb_[y * (W / 2) + (x >> 1)];
         if (x & 1) *p = (uint8_t)((*p & 0x0F) | (c << 4));
         else *p = (uint8_t)((*p & 0xF0) | (c & 0x0F));
+        if (colourPlane) colourPlane[y * W + x] = pen;
     }
     uint8_t get(int x, int y) const;
     void hline(int x, int y, int w, uint8_t c);
@@ -84,6 +91,13 @@ private:
     void drawGlyph(int x, int y, const Font& f, const Glyph* g, uint8_t c);
     uint8_t* fb_;
     bool flip_ = false;
+};
+
+// Draws everything in its scope in a colour (warnings: COL_RED), then goes back to the previous pen.
+struct PenScope {
+    uint8_t old;
+    explicit PenScope(uint8_t c) : old(Canvas::pen) { Canvas::pen = c; }
+    ~PenScope() { Canvas::pen = old; }
 };
 
 // UTF-8 decoder: returns codepoint and advances s.

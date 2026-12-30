@@ -83,6 +83,7 @@ static constexpr int kCardR = 12;
 static void card(Canvas& c, int x0, int y0, int x1, int y1) { c.roundRect(x0, y0, x1 - x0 + 1, y1 - y0 + 1, kCardR, BLACK, 2); }
 // Black rounded bar with centred white text (warnings inside cards)
 static void pill(Canvas& c, int x0, int y0, int x1, int y1, const char* s, const Font& f = font_sb) {
+    PenScope red(COL_RED);  // warnings only (W STREFIE, WRACAJ...) - red on the colour phone screen
     c.fillRoundRect(x0, y0, x1 - x0 + 1, y1 - y0 + 1, (y1 - y0 + 1) / 2, BLACK);
     c.textInBox((x0 + x1) / 2, y0, y1 - y0 + 1, s, f, WHITE, CENTER);
 }
@@ -530,6 +531,7 @@ void drawTrafficHint(Canvas& c, const UiContext& u) {
     if (list.empty() || list[0]->level < 2) return;
     const nav::Traffic& t = *list[0];
     const NavState& n = *u.nav;
+    PenScope red(COL_RED);
     const int x = W - 330, y = 44, w = 326, h = 118;
     c.fillRoundRect(x, y, w, h, kCardR + 4, BLACK);
     c.fillRoundRect(x + 5, y + 5, w - 10, h - 10, kCardR, WHITE);
@@ -656,6 +658,7 @@ static void drawMap(Canvas& c, const UiContext& u) {
                 }
                 pts.clear();
                 for (size_t k = 0; k < a.lat.size(); k++) pts.push_back(v.toScreen(a.lat[k], a.lon[k]));
+                PenScope red(COL_RED);
                 c.fillPolygon(pts.data(), (int)pts.size(), BLACK, mapPattern(a));
             }
         }
@@ -672,6 +675,7 @@ static void drawMap(Canvas& c, const UiContext& u) {
                 nav::Activation act = u.asp->activationNow(a, n.utcSec, n.dateYmd);
                 bool inactive = act == nav::Activation::Inactive;
                 int t = inactive ? 1 : (isStrongClass(a) ? 4 : 2);
+                PenScope red(inactive ? COL_NONE : COL_RED);
                 c.polyline(pts.data(), (int)pts.size(), BLACK, t, true, inactive ? 6 : 0);
                 // label at the vertex closest to view centre (inside the view)
                 int best = -1;
@@ -1062,6 +1066,7 @@ static void drawTopo(Canvas& c, const UiContext& u) {
             bool inactive = u.asp->activationNow(a, n.utcSec, n.dateYmd) == nav::Activation::Inactive;
             pts.clear();
             for (size_t k = 0; k < a.lat.size(); k++) pts.push_back(pr.to(a.lat[k], a.lon[k]));
+            PenScope red(inactive ? COL_NONE : COL_RED);
             // short dashes = airspace (the target line uses long dashes)
             c.polyline(pts.data(), (int)pts.size(), BLACK, inactive ? 1 : (isStrongClass(a) ? 4 : 3), true, inactive ? 4 : 6);
         }
@@ -1678,9 +1683,102 @@ static void drawFuel(Canvas& c, const UiContext& u) {
 }
 
 // ------------------------------------------------------------------ SYSTEM
+// ParaNav Phone: what matters on a phone (no SD card, I2C, USB, phone link, RAM)
+static void drawSystemPhone(Canvas& c, const UiContext& u) {
+    const NavState& n = *u.nav;
+    const SysInfo& s = *u.sys;
+    char b[128];
+    int y = 76;
+    auto line = [&](int x, const char* l, const std::string& v) {
+        int lw = c.text(x, y, l, font_s, BLACK);
+        c.text(x + 450, y, trunc(v, font_sb, 450 - lw - 14), font_sb, BLACK, RIGHT);
+        y += 34;
+    };
+    c.text(14, y - 4, TR("TELEFON / GPS / BARO", "PHONE / GPS / BARO"), font_sb, BLACK);
+    y += 32;
+    std::snprintf(b, sizeof b, "%d %%%s", s.battPct, s.charging ? TR("  ładowanie", "  charging") : "");
+    line(14, TR("Bateria telefonu", "Phone battery"), s.battPct >= 0 ? b : "––");
+    if (n.fix) std::snprintf(b, sizeof b, TR("3D  sat %d  ±%d m", "3D  sat %d  ±%d m"), n.sats, (int)std::lround(n.hdop * 5));
+    else std::snprintf(b, sizeof b, TR("szukam…  sat %d", "searching…  sat %d"), n.sats);
+    line(14, "GPS", b);
+    std::snprintf(b, sizeof b, "%.5f  %.5f", n.lat, n.lon);
+    line(14, TR("Pozycja", "Position"), n.fix ? b : "––");
+    {
+        const char* st[] = {TR("wyłączony", "off"), TR("szukam…", "scanning…"), TR("łączę…", "connecting…"), TR("połączony", "connected"), TR("błąd", "error")};
+        std::string v = st[std::max(0, std::min(4, s.bfState))];
+        if (s.bfState == 4 && !s.bfError.empty()) v = s.bfError;
+        if (s.bfState == 3 && s.bfBattPct >= 0) v += "  " + std::to_string(s.bfBattPct) + "%";
+        line(14, "BlueFly", v);
+    }
+    {
+        const char* src = n.altSource == nav::AltSource::BlueFly ? "BlueFly" : TR("brak – wysokość z GPS", "none – GPS altitude");
+        if (n.baroOk) std::snprintf(b, sizeof b, "%s %.1f hPa", src, (double)n.pressHpa);
+        else std::snprintf(b, sizeof b, "%s", src);
+        line(14, TR("Barometr", "Barometer"), b);
+    }
+    std::snprintf(b, sizeof b, "%.1f hPa %s", (double)u.set->qnhHpa, n.qnhCalibrated ? TR("(skalibr.)", "(calibr.)") : TR("(domyśl.)", "(default)"));
+    line(14, "QNH", b);
+    line(14, TR("Wysokość", "Altitude"), "GPS " + (n.fix ? fmtInt(n.gpsAlt) : std::string("–")) + " / baro " +
+                             (n.baroOk ? fmtInt(n.altMsl) : std::string("–")) + " m");
+    std::snprintf(b, sizeof b, "%d m", (int)std::lround(n.groundMsl));
+    line(14, TR("Teren pod Tobą", "Terrain below you"), std::isnan(n.groundMsl) ? "––" : b);
+    {
+        std::string v;
+        if (s.fanetState == 0) v = TR("wyłączony", "off");
+        else if (s.fanetState == 3) v = s.fanetErr.empty() ? TR("brak internetu", "no internet") : s.fanetErr;
+        else v = TR("odbiór  ·  ", "receiving  ·  ") + std::to_string(s.fanetRxCount) + TR(" pozycji", " positions");
+        line(14, TR("Ruch OGN (internet)", "OGN traffic (internet)"), v);
+    }
+    {
+        std::string fn = s.logFile.substr(s.logFile.find_last_of('/') + 1);
+        if (fn.size() > 15) fn = fn.substr(fn.size() - 10);  // "NAV-01.igc"
+        line(14, TR("Zapis lotu", "Flight log"), s.recording ? fn : TR("nie", "no"));
+    }
+
+    card(c, 4, 44, 476, H - 5);
+    card(c, 484, 44, W - 5, H - 5);
+    y = 76;
+    c.text(494, y - 4, TR("DANE", "DATA"), font_sb, BLACK);
+    y += 32;
+    std::snprintf(b, sizeof b, TR("%d (%d pkt)", "%d (%d pts)"), s.airspaceZones, s.airspacePoints);
+    line(494, TR("Strefy", "Airspace"), b);
+    line(494, TR("Plik stref", "Airspace file"), s.airspaceFiles.empty() ? TR("brak", "none") : s.airspaceFiles);
+    if (s.activationEntries >= 0)
+        std::snprintf(b, sizeof b, TR("%d wpisów, %u", "%d entries, %u"), s.activationEntries, (unsigned)s.activationDate);
+    else
+        std::snprintf(b, sizeof b, "%s", TR("brak pliku", "no file"));
+    line(494, TR("Aktywacje", "Activations"), b);
+    line(494, TR("Punkty / trasa", "Waypoints / route"), std::to_string(s.waypoints) + " / " + std::to_string(s.routePoints));
+    {
+        std::string v = std::to_string(s.terrainTiles) + " / ";
+        if (s.topoAreas == 0) v += TR("brak map", "no maps");
+        else if (!s.topoArea.empty()) v += s.topoArea + (s.topoAreas > 1 ? " +" + std::to_string(s.topoAreas - 1) : "");
+        else v += std::to_string(s.topoAreas) + TR(" obsz.", " areas");
+        line(494, TR("Teren / mapa", "Terrain / map"), v);
+    }
+    line(494, TR("Ostatnio wgrane", "Last installed"), s.phoneLast.empty() ? "–" : s.phoneLast);
+    line(494, TR("Wersja", "Version"), s.version);
+    // the folder: label on its own line, the path below (long)
+    c.text(494, y, TR("Folder danych (menedżer plików):", "Data folder (file manager):"), font_s, BLACK);
+    y += 30;
+    std::string dir = s.dataDir;
+    const std::string pre = "/storage/emulated/0/";
+    if (dir.rfind(pre, 0) == 0) dir = TR("pamięć wewn. / ", "internal storage / ") + dir.substr(pre.size());
+    c.text(494, y, trunc(dir, font_sb, 450), font_sb, BLACK);
+    y += 34;
+    for (size_t i = 0; i < s.loadErrors.size() && i < 2 && y < H - 12; i++) {
+        c.text(494, y, trunc(s.loadErrors[i], font_s, 440), font_s, BLACK);
+        y += 26;
+    }
+}
+
 static void drawSystem(Canvas& c, const UiContext& u) {
     const NavState& n = *u.nav;
     const SysInfo& s = *u.sys;
+    if (s.phone) {
+        drawSystemPhone(c, u);
+        return;
+    }
     char b[96];
     int y = 76;
     auto line = [&](int x, const char* l, const std::string& v) {
@@ -1828,6 +1926,7 @@ void drawAlertBanner(Canvas& c, const UiContext& u, int id) {
     if (!u.alerts || id < 0) return;
     const nav::Alert& a = u.alerts->get(id);
     bool asp = id == nav::AL_AIRSPACE_IN;  // with the two buttons below
+    PenScope red(id == nav::AL_CIRCLE_HINT ? COL_NONE : COL_RED);  // a hint is not a warning
     int h = asp ? 226 : 120;
     // black card with a white inner ring, on a white margin so it stands out from the screen below
     c.fillRect(0, 40, W, h + 8, WHITE);

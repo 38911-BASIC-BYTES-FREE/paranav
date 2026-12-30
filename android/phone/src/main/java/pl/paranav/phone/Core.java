@@ -16,13 +16,14 @@ public final class Core {
     // buttons (platform.cpp maps them to KEY / BOOT short / long)
     static final int KEY_SHORT = 1, KEY_LONG = 2, BOOT_SHORT = 3, BOOT_LONG = 4;
 
-    static native void start();
+    /** Starts the program working in dir (the "SD card": airspace/, route/, logs/ ...). */
+    static native void start(String dir);
 
     static native int width();
 
     static native int height();
 
-    /** Folder used as the SD card (compiled in; must match getExternalFilesDir). */
+    /** Data folder the program works in (given to start). */
     static native String dataDir();
 
     /** Newest picture (ARGB_8888, width x height) into a direct buffer; false = nothing new. */

@@ -28,7 +28,13 @@ uint32_t utf8Next(const char*& s) {
 std::vector<DebugBox>* Canvas::debugSink = nullptr;
 static bool gNoRecord = false;
 
-void Canvas::clear(uint8_t c) { std::memset(fb_, (c & 0x0F) | (c << 4), W * H / 2); }
+uint8_t* Canvas::colourPlane = nullptr;
+uint8_t Canvas::pen = COL_NONE;
+
+void Canvas::clear(uint8_t c) {
+    std::memset(fb_, (c & 0x0F) | (c << 4), W * H / 2);
+    if (colourPlane) std::memset(colourPlane, pen, (size_t)W * H);
+}
 
 uint8_t Canvas::get(int x, int y) const {
     if ((unsigned)x >= (unsigned)W || (unsigned)y >= (unsigned)H) return WHITE;

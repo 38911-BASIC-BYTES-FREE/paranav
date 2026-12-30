@@ -62,11 +62,6 @@ public class MainActivity extends Activity implements LocationListener {
         if (android.os.Build.VERSION.SDK_INT >= 28)  // use the whole screen, also next to a camera cut-out
             getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
 
-        // the app's own folder = the "SD card" (created here, before the program starts)
-        File dir = getExternalFilesDir(null);
-        String want = Core.dataDir();
-        boolean dirOk = dir != null && dir.getAbsolutePath().equals(want);
-
         W = Core.width();
         H = Core.height();
         bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
@@ -81,28 +76,61 @@ public class MainActivity extends Activity implements LocationListener {
         hideBars();
         setupTouch();
 
-        Core.start();
-        // the app's data screens (routes, airspace, profiles) write straight into the program
-        PhoneLocal.setup(new File(want), true);
         h.post(poll);
         h.post(battery);
-        ogn = new OgnClient();
-        ogn.start();
-        // new AIRAC cycle: current airspace from open flightmaps by itself (Menu > Phone > airspace: on / off)
-        h.postDelayed(() -> {
-            if (AirspaceUpdate.due(this)) updateAirspace(false);
-        }, 5000);
+        startWhenFolderKnown();
 
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION}, 1);
         else startGps();
 
-        if (!dirOk)
+    }
+
+    // ---- data folder: "ParaNav" in the phone's storage (asked once: "all files access"), else the app's own
+    private boolean coreStarted, folderAsking;
+
+    private void startWhenFolderKnown() {
+        if (coreStarted || folderAsking) return;
+        android.content.SharedPreferences p = getSharedPreferences("folder", MODE_PRIVATE);
+        if (DataFolder.canAsk() && !DataFolder.publicAllowed() && !p.getBoolean("asked", false)) {
+            folderAsking = true;
             new AlertDialog.Builder(this)
-                    .setMessage("Folder danych aplikacji to " + (dir == null ? "(brak)" : dir.getAbsolutePath())
-                            + ", a program używa " + want + ". Dane (strefy, mapy, logi) mogą się nie wczytać.")
-                    .setPositiveButton("OK", null).show();
+                    .setTitle("Folder ParaNav")
+                    .setMessage("ParaNav może trzymać swoje dane (strefy, punkty, trasy, mapy, loty IGC) w folderze "
+                            + "„ParaNav” w pamięci telefonu – widocznym w menedżerze plików, tak jak karta SD w urządzeniu.\n\n"
+                            + "Android wymaga do tego zgody „Dostęp do wszystkich plików”. Włącz ją na następnym ekranie "
+                            + "i wróć do aplikacji.\n\nBez zgody dane zostają w folderze aplikacji (Android/data).")
+                    .setCancelable(false)
+                    .setPositiveButton("Włącz", (d, w) -> {
+                        p.edit().putBoolean("asked", true).apply();
+                        try {
+                            startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    android.net.Uri.parse("package:" + getPackageName())));
+                        } catch (Exception e) {
+                            startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                        }
+                        folderAsking = false;  // onResume (back from the settings) starts the program
+                    })
+                    .setNegativeButton("Nie teraz", (d, w) -> {
+                        p.edit().putBoolean("asked", true).apply();
+                        folderAsking = false;
+                        startWhenFolderKnown();
+                    })
+                    .show();
+            return;
+        }
+        File dir = DataFolder.choose(this);
+        coreStarted = true;
+        Core.start(dir.getAbsolutePath());
+        // the app's data screens (routes, airspace, profiles) write straight into the program
+        PhoneLocal.setup(dir, true);
+        ogn = new OgnClient();
+        ogn.start();
+        // new AIRAC cycle: current airspace from open flightmaps by itself (Menu > Data: download)
+        h.postDelayed(() -> {
+            if (AirspaceUpdate.due(this)) updateAirspace(false);
+        }, 5000);
     }
 
     // status and navigation bars hidden right away; a swipe from the edge shows them over the picture for a moment
@@ -131,7 +159,14 @@ public class MainActivity extends Activity implements LocationListener {
     protected void onResume() {
         super.onResume();
         hideBars();
+        if (!coreStarted) {  // back from the "all files access" settings
+            startWhenFolderKnown();
+            return;
+        }
         PhoneLocal.setup(new File(Core.dataDir()), Core.lang() == 0);  // language may have changed in the menu
+        if (DataFolder.publicAllowed() && !Core.dataDir().equals(DataFolder.publicDir().getAbsolutePath()))
+            toast(Core.lang() == 0 ? "Folder ParaNav będzie używany po ponownym uruchomieniu aplikacji"
+                    : "The ParaNav folder will be used after the app is restarted");
     }
 
     // ---- picture and requests from the program
@@ -167,6 +202,11 @@ public class MainActivity extends Activity implements LocationListener {
                 : r == 3 ? pl.paranav.uploader.RoutesActivity.class
                 : r == 4 ? pl.paranav.uploader.ProfilesActivity.class : null;
         if (c != null) startActivity(new Intent(this, c));
+    }
+
+    @SuppressWarnings("deprecation")
+    private int rotation() {
+        return getWindowManager().getDefaultDisplay().getRotation();
     }
 
     // ---- airspace from open flightmaps (manual: Menu > Phone; automatic: once per AIRAC cycle)
@@ -278,7 +318,7 @@ public class MainActivity extends Activity implements LocationListener {
     // ---- phone buttons: one function per press (DALEJ, WYBIERZ, WSTECZ, CEL)
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
-        int f = Keys.function(this, code);
+        int f = Keys.functionAt(this, code, rotation());
         if (f == Keys.NONE) return super.onKeyDown(code, e);
         if (e.getRepeatCount() > 0) return true;  // held: no repeats
         switch (f) {

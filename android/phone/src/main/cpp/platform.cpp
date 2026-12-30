@@ -106,7 +106,7 @@ namespace {
 std::mutex mtx;
 std::deque<board::Event> events;
 std::string nmea;                       // NMEA text made from the phone's GPS fixes
-std::vector<uint32_t> frame;            // ARGB_8888 picture for the view
+std::vector<uint32_t> frame;            // ARGB_8888 picture for the view (bytes R, G, B, A in memory)
 std::atomic<uint32_t> frameSeq{0}, frameTaken{0};
 std::atomic<bool> powerOffReq{false};
 board::Battery batt;
@@ -122,6 +122,8 @@ bool bfEnabled = false;
 std::atomic<bool> bfReconnect{false};
 
 uint8_t fb[ui::W * ui::H / 2];
+std::string dataDirAbs;          // absolute data folder (the program itself uses relative paths)
+uint8_t colour[ui::W * ui::H];  // ui::Canvas::colourPlane: warnings in red on the colour e-paper
 
 // files from the app's own screens (airspace, routes ...): installed by the program like uploads
 std::deque<nav::FileReceiver::Pending> pending;
@@ -155,15 +157,26 @@ std::string coord(double v, bool lat) {
 
 // ------------------------------------------------------------------ board (display, input, battery, card)
 namespace board {
-bool displayInit(int) { return true; }
+bool displayInit(int) {
+    ui::Canvas::colourPlane = colour;
+    return true;
+}
 uint8_t* framebuffer() { return fb; }
 void displayUpdate(bool) {
     std::vector<uint32_t> px((size_t)ui::W * ui::H);
     for (int y = 0; y < ui::H; y++)
         for (int x = 0; x < ui::W; x++) {
             uint8_t b = fb[y * (ui::W / 2) + x / 2];
-            uint32_t v = ((x & 1) ? (b >> 4) : (b & 0xF)) * 17u;
-            px[(size_t)y * ui::W + x] = 0xFF000000u | (v << 16) | (v << 8) | v;
+            uint32_t g = (x & 1) ? (b >> 4) : (b & 0xF);  // 0 black .. 15 white
+            uint32_t v = g * 17u, out;
+            if (colour[(size_t)y * ui::W + x] == ui::COL_RED) {
+                // black -> strong red, white stays white (white text on a red card), greys in between
+                uint32_t r = 205 + (255 - 205) * g / 15, gb = 255 * g / 15;
+                out = 0xFF000000u | (gb << 16) | (gb << 8) | r;  // bytes R G B A: Bitmap.copyPixelsFromBuffer order
+            } else {
+                out = 0xFF000000u | (v << 16) | (v << 8) | v;
+            }
+            px[(size_t)y * ui::W + x] = out;
         }
     std::lock_guard<std::mutex> l(mtx);
     frame.swap(px);
@@ -287,6 +300,8 @@ void setLastResult(const std::string& s) {
 }
 }  // namespace phone
 
+const char* phoneDataDir() { return dataDirAbs.c_str(); }
+
 // menu "Phone" (main.cpp)
 void phoneRequest(int what) {
     std::lock_guard<std::mutex> l(mtx);
@@ -341,8 +356,13 @@ void noteShutdown(const char*) {}
 // ------------------------------------------------------------------ JNI: pl.paranav.phone.Core
 extern "C" {
 
-JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_start(JNIEnv*, jclass) {
+JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_start(JNIEnv* env, jclass, jstring dir) {
     if (started.exchange(true)) return;
+    const char* d = env->GetStringUTFChars(dir, nullptr);
+    dataDirAbs = d;
+    env->ReleaseStringUTFChars(dir, d);
+    mkdir(dataDirAbs.c_str(), 0775);
+    if (chdir(dataDirAbs.c_str()) != 0) __android_log_print(ANDROID_LOG_ERROR, "ParaNav", "chdir %s failed", dataDirAbs.c_str());
     batt.ok = true;
     batt.source = "Android";
     ui::Canvas::textFilter = ui::phoneKeyNames;
@@ -355,7 +375,7 @@ JNIEXPORT void JNICALL Java_pl_paranav_phone_Core_start(JNIEnv*, jclass) {
 
 JNIEXPORT jint JNICALL Java_pl_paranav_phone_Core_width(JNIEnv*, jclass) { return ui::W; }
 JNIEXPORT jint JNICALL Java_pl_paranav_phone_Core_height(JNIEnv*, jclass) { return ui::H; }
-JNIEXPORT jstring JNICALL Java_pl_paranav_phone_Core_dataDir(JNIEnv* env, jclass) { return env->NewStringUTF(SD_MOUNT); }
+JNIEXPORT jstring JNICALL Java_pl_paranav_phone_Core_dataDir(JNIEnv* env, jclass) { return env->NewStringUTF(dataDirAbs.c_str()); }
 
 // copies the newest picture into out (ARGB_8888, width x height); false = nothing new
 JNIEXPORT jboolean JNICALL Java_pl_paranav_phone_Core_frame(JNIEnv* env, jclass, jobject out) {

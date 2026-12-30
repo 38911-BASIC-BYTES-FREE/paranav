@@ -18,6 +18,9 @@ const Repl kReplPl[] = {
     {"przytrzymaj KLAWISZ", "WYBIERZ"}, {"KLAWISZ długo", "WYBIERZ"}, {"KLAWISZ krótko", "DALEJ"},
     {"przytrzymaj BOOT", "CEL"},        {"BOOT długo", "CEL"},        {"BOOT krótko", "WSTECZ"},
     {"KLAWISZEM", "przyciskiem DALEJ"}, {"KLAWISZA", "przycisku DALEJ"}, {"KLAWISZ", "DALEJ"}, {"BOOT", "WSTECZ"},
+    // no SD card in a phone: the data lives in the ParaNav folder of the phone's storage
+    {"(karta SD /airspace)", "(folder /airspace)"}, {"na karcie SD", "w folderze ParaNav"}, {"z karty SD", "z folderu ParaNav"}, {"dane z SD", "dane"},
+    {"KARTA SD / DANE", "DANE"}, {"Karta SD", "Folder ParaNav"}, {"karta SD", "folder ParaNav"}, {"karty SD", "folderu ParaNav"},
 };
 const Repl kReplEn[] = {
     {"KEY: next / hold = select     BOOT: back / hold = exit", "NEXT / BACK: next / previous   SELECT   TARGET: exit   ·   touch"},
@@ -25,11 +28,13 @@ const Repl kReplEn[] = {
     {"hold KEY", "SELECT"}, {"KEY long", "SELECT"}, {"KEY short", "NEXT"},
     {"hold BOOT", "TARGET"}, {"BOOT long", "TARGET"}, {"BOOT short", "BACK"},
     {"KEY", "NEXT"}, {"BOOT", "BACK"},
+    {"(SD card /airspace)", "(folder /airspace)"}, {"on the SD card", "in the ParaNav folder"}, {"data from SD", "data"}, {"SD CARD / DATA", "DATA"},
+    {"the SD card", "the ParaNav folder"}, {"SD card", "ParaNav folder"},
 };
 }  // namespace
 
 std::string phoneKeyNames(const char* s) {
-    if (!std::strstr(s, "KLAWISZ") && !std::strstr(s, "BOOT") && !std::strstr(s, "KEY")) return s;
+    if (!std::strstr(s, "KLAWISZ") && !std::strstr(s, "BOOT") && !std::strstr(s, "KEY") && !std::strstr(s, "SD")) return s;
     std::string r = s;
     for (const auto& t : {std::make_pair(kReplPl, sizeof kReplPl / sizeof *kReplPl), std::make_pair(kReplEn, sizeof kReplEn / sizeof *kReplEn)})
         for (size_t i = 0; i < t.second; i++) {

@@ -51,6 +51,10 @@ struct SysInfo {
     bool sdOk = false;
     float sdFreeMb = 0;
     int airspaceZones = 0, airspacePoints = 0, activationEntries = -1;
+    std::string airspaceFiles;    // "openflightmaps_ep.txt AIRAC 2613" (+ other files)
+    // ParaNav Phone: own SYSTEM screen without the device hardware (SD card, I2C, USB, phone link)
+    bool phone = false;
+    std::string dataDir;
     uint32_t activationDate = 0;
     int waypoints = 0, routePoints = 0, terrainTiles = 0;
     int topoAreas = 0;            // background map areas on the SD card (/maps)

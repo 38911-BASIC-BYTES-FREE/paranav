@@ -54,6 +54,17 @@ public class KeysActivity extends Activity {
             refresh();
         });
         root.addView(reset);
+        Button swap = new Button(this);
+        swap.setAllCaps(false);
+        swap.setText(pl ? "Przyciski działają po złej stronie – zamień strony"
+                : "Buttons act on the wrong side – swap the sides");
+        swap.setOnClickListener(v -> {
+            Keys.swapSides(this);
+            refresh();
+        });
+        root.addView(swap);
+        root.addView(text(pl ? "Funkcje idą za położeniem: po obróceniu telefonu o 180° prawy górny przycisk dalej robi DALEJ."
+                : "Functions follow the position: with the phone turned by 180° the top right button still does NEXT.", 14, false));
         Button done = new Button(this);
         done.setAllCaps(false);
         done.setText(pl ? "Gotowe" : "Done");
@@ -86,7 +97,7 @@ public class KeysActivity extends Activity {
 
     private void refresh() {
         for (int f = Keys.NEXT; f <= Keys.TARGET; f++) {
-            int k = Keys.keyOf(this, f);
+            int k = Keys.keyAt(this, f, rotation());
             String key = k < 0 ? (pl ? "– brak –" : "– none –") : KeyEvent.keyCodeToString(k).replace("KEYCODE_", "");
             String name = (pl ? Keys.NAMES_PL : Keys.NAMES_EN)[f];
             rows[f].setText(name + "   ·   " + key + "\n" + (pl ? Keys.HELP_PL : Keys.HELP_EN)[f]);
@@ -96,10 +107,21 @@ public class KeysActivity extends Activity {
                 : (pl ? "Naciśnij teraz przycisk dla: " : "Press the button for: ") + (pl ? Keys.NAMES_PL : Keys.NAMES_EN)[learning]);
     }
 
+    @SuppressWarnings("deprecation")
+    private int rotation() {
+        return getWindowManager().getDefaultDisplay().getRotation();
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        refresh();
+    }
+
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
         if (learning != Keys.NONE && code != KeyEvent.KEYCODE_BACK) {
-            Keys.assign(this, code, learning);
+            Keys.assignAt(this, code, learning, rotation());
             learning = Keys.NONE;
             refresh();
             return true;

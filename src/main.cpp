@@ -314,6 +314,7 @@ static void loadDataImpl() {
     alerts.set(AL_AIRSPACE_IN, false, 0);
     alerts.set(AL_AIRSPACE_NEAR, false, 0);
     airspace.clear();
+    sys.airspaceFiles.clear();
     DIR* d = opendir(PATH_AIRSPACE);
     if (d) {
         while (dirent* e = readdir(d)) {
@@ -322,6 +323,19 @@ static void loadDataImpl() {
             std::string p = std::string(PATH_AIRSPACE) + "/" + n;
             int k = airspace.loadOpenAir(p.c_str());
             if (k <= 0) sys.loadErrors.push_back(TR("Strefy: brak danych w ", "Airspace: no data in ") + n);
+            else {  // file + its AIRAC cycle (header written by the app's open flightmaps download)
+                std::string label = n.substr(0, n.size() - 4);
+                if (FILE* f = fopen(p.c_str(), "rb")) {
+                    char head[200] = {0};
+                    size_t got = fread(head, 1, sizeof head - 1, f);
+                    fclose(f);
+                    head[got] = 0;
+                    const char* q = strstr(head, "AIRAC ");
+                    if (q && strstr(head, "open flightmaps")) label = "OFM AIRAC " + std::string(q + 6, strnlen(q + 6, 4));
+                }
+                if (!sys.airspaceFiles.empty()) sys.airspaceFiles += ", ";
+                sys.airspaceFiles += label;
+            }
         }
         closedir(d);
     }
@@ -845,6 +859,7 @@ __attribute__((noinline)) static ui::MenuItem menuDisp() {
                [](float v) { settings.mapScaleIdx = (int)v; }, 0, 5, 1, 0, ""));
     disp.push_back(M::num(TR("TOPO: skala (10-14)", "TOPO: zoom (10-14)"), [] { return (float)settings.topoZoom; },
                [](float v) { settings.topoZoom = (int)v; }, 10, 14, 1, 0, ""));
+#ifndef PARANAV_PHONE  // the phone turns the picture itself, refreshes its e-paper and runs its front light
     disp.push_back(M::toggle(TR("Obróć ekran o 180°", "Rotate screen 180°"), [] { return onOff(settings.flip180); },
                   [] {
                       settings.flip180 = !settings.flip180;
@@ -852,8 +867,10 @@ __attribute__((noinline)) static ui::MenuItem menuDisp() {
                   }));
     disp.push_back(M::num(TR("Pełne odświeżanie co", "Full refresh every"), [] { return (float)settings.fullRefreshS; },
                [](float v) { settings.fullRefreshS = (int)v; }, 0, 600, 30, 0, "s"));
+#endif
     disp.push_back(M::num(TR("Strefa czasowa (UTC+)", "Time zone (UTC+)"), [] { return settings.tzOffsetMin / 60.f; },
                [](float v) { settings.tzOffsetMin = (int)(v * 60); }, -12, 14, 1, 0, "h"));
+#ifndef PARANAV_PHONE
     disp.push_back(M::toggle(TR("Podświetlenie", "Front light"), [] { return onOff(backlightOn); }, [] { setBacklight(!backlightOn); }));
     disp.push_back(M::num(TR("Jasność podświetlenia", "Front light brightness"), [] { return (float)settings.backlightPct; },
                           [](float v) {
@@ -863,6 +880,7 @@ __attribute__((noinline)) static ui::MenuItem menuDisp() {
                           5, 100, 5, 0, "%"));
     disp.push_back(M::num(TR("Podświetl. wyłącz po (0=nigdy)", "Light off after (0=never)"), [] { return (float)settings.backlightOffMin; },
                           [](float v) { settings.backlightOffMin = (int)v; }, 0, 60, 1, 0, "min"));
+#endif
     return M::sub(TR("Ekran i mapa", "Display and map"), std::move(disp));
 }
 
@@ -878,6 +896,13 @@ static void applyFanetConfig() {
 __attribute__((noinline)) static ui::MenuItem menuFanet() {
     using M = ui::MenuItem;
     std::vector<M> f;
+#ifdef PARANAV_PHONE
+    f.push_back(M::toggle(TR("Ruch z internetu (OGN)", "Traffic from the internet (OGN)"), [] { return onOff(settings.fanetEnabled); },
+                          [] {
+                              settings.fanetEnabled = !settings.fanetEnabled;
+                              applyFanetConfig();
+                          }));
+#else
     f.push_back(M::toggle(TR("FANET (radio LoRa)", "FANET (LoRa radio)"), [] { return onOff(settings.fanetEnabled); },
                           [] {
                               settings.fanetEnabled = !settings.fanetEnabled;
@@ -890,6 +915,7 @@ __attribute__((noinline)) static ui::MenuItem menuFanet() {
                           }));
     f.push_back(M::toggle(TR("Widoczny online (OGN)", "Visible online (OGN)"), [] { return onOff(settings.fanetOnline); },
                           [] { settings.fanetOnline = !settings.fanetOnline; }));
+#endif
     f.push_back(M::toggle(TR("Ostrzeżenia o ruchu", "Traffic warnings"), [] { return onOff(settings.trafficAlarm); },
                           [] { settings.trafficAlarm = !settings.trafficAlarm; }));
     f.push_back(M::num(TR("Ostrzeż: odległość", "Warn: distance"), [] { return settings.trafficWarnM; },
@@ -1001,17 +1027,49 @@ static ui::MenuItem menuFlights() {
 
 #ifdef PARANAV_PHONE
 // ParaNav Phone: screens of the app itself (platform.cpp hands the request to the Java side)
+const char* phoneDataDir();  // the ParaNav folder (platform.cpp; the program works in it: SD_MOUNT = ".")
 void phoneRequest(int what);  // 1 buttons, 2 airspace / waypoints / activations, 3 routes, 4 gear profiles,
                               // 5 download the current airspace (open flightmaps)
-__attribute__((noinline)) static ui::MenuItem menuPhone() {
+
+// "Data": everything kept in the ParaNav folder of the phone
+__attribute__((noinline)) static ui::MenuItem menuData() {
     using M = ui::MenuItem;
     std::vector<M> v;
-    v.push_back(M::act(TR("Trasy: planuj i edytuj na mapie", "Routes: plan and edit on the map"), [] { phoneRequest(3); }, true));
     v.push_back(M::act(TR("Pobierz aktualne strefy (openflightmaps)", "Download current airspace (openflightmaps)"), [] { phoneRequest(5); }, true));
     v.push_back(M::act(TR("Strefy, aktywacje i punkty", "Airspace, activations and waypoints"), [] { phoneRequest(2); }, true));
+    v.push_back(M::act(TR("Trasy: planuj i edytuj na mapie", "Routes: plan and edit on the map"), [] { phoneRequest(3); }, true));
     v.push_back(M::act(TR("Profile sprzętu", "Gear profiles"), [] { phoneRequest(4); }, true));
-    v.push_back(M::act(TR("Przyciski telefonu", "Phone buttons"), [] { phoneRequest(1); }, true));
-    return M::sub(TR("Telefon: dane i przyciski", "Phone: data and buttons"), std::move(v));
+    v.push_back(menuFlights());
+    v.push_back(M::act(TR("Wczytaj ponownie dane", "Reload data"), [] { loadData(); }, true));
+    return M::sub(TR("Dane: strefy, trasy, loty", "Data: airspace, routes, flights"), std::move(v));
+}
+
+// altimeter + its BlueFly barometer (the phone has none of its own)
+__attribute__((noinline)) static ui::MenuItem menuAltiPhone() {
+    using M = ui::MenuItem;
+    M a = menuAlti();
+    a.label = TR("Wysokościomierz i BlueFly", "Altimeter and BlueFly");
+    a.children.push_back(M::toggle("BlueFly (Bluetooth)", [] { return onOff(settings.blueflyEnabled); },
+                                   [] {
+                                       settings.blueflyEnabled = !settings.blueflyEnabled;
+                                       bluefly::setEnabled(settings.blueflyEnabled);
+                                   }));
+    a.children.push_back(M::act(TR("BlueFly: połącz ponownie", "BlueFly: reconnect"), [] { bluefly::reconnect(); }, true));
+    return a;
+}
+
+__attribute__((noinline)) static ui::MenuItem menuNavPhone() {
+    using M = ui::MenuItem;
+    M n = menuNav();
+    n.children.push_back(M::act(TR("Trasy: planuj i edytuj na mapie", "Routes: plan and edit on the map"), [] { phoneRequest(3); }, true));
+    return n;
+}
+
+__attribute__((noinline)) static ui::MenuItem menuClose() {
+    using M = ui::MenuItem;
+    std::vector<M> off;
+    off.push_back(M::act(TR("TAK – zapisz lot i zamknij", "YES – save the flight and close"), [] { shutdownDevice(); }, true));
+    return M::sub(TR("Zamknij aplikację", "Close the app"), std::move(off));
 }
 #endif
 
@@ -1021,12 +1079,25 @@ static std::shared_ptr<ui::MenuItem> buildMenu() {
     root->kind = M::Submenu;
     root->label = "root";
     root->children.reserve(12);
+#ifdef PARANAV_PHONE
+    // phone: no SD card, USB, charging or e-paper settings; data and buttons are the phone's own screens
+    root->children.push_back(menuLot());
+    root->children.push_back(menuNavPhone());
+    root->children.push_back(menuFuel());
+    root->children.push_back(menuAltiPhone());
+    root->children.push_back(menuGlide());
+    root->children.push_back(menuAlarms());
+    root->children.push_back(menuDisp());
+    root->children.push_back(menuFanet());
+    root->children.push_back(menuData());
+    root->children.push_back(ui::MenuItem::act(TR("Przyciski telefonu", "Phone buttons"), [] { phoneRequest(1); }, true));
+    root->children.push_back(menuHelp());
+    root->children.push_back(menuClose());
+    return root;
+#endif
     root->children.push_back(menuLot());
     root->children.push_back(menuFlights());
     root->children.push_back(menuFuel());
-#ifdef PARANAV_PHONE
-    root->children.push_back(menuPhone());
-#endif
     root->children.push_back(menuAlti());
     root->children.push_back(menuNav());
     root->children.push_back(menuGlide());
@@ -1041,11 +1112,19 @@ static std::shared_ptr<ui::MenuItem> buildMenu() {
 
 static void reopenFlightList() {
     auto root = buildMenu();
-    int idx = -1;
-    for (int i = 0; i < (int)root->children.size(); i++)
-        if (root->children[i].label == TR("Zapisane loty", "Saved flights")) idx = i;
-    if (idx < 0) return;
-    menu.openAt(root, {idx, flightListSel});
+    // "Saved flights" at the top (device) or inside "Data" (phone)
+    for (int i = 0; i < (int)root->children.size(); i++) {
+        const auto& ch = root->children[i];
+        if (ch.label == TR("Zapisane loty", "Saved flights")) {
+            menu.openAt(root, {i, flightListSel});
+            return;
+        }
+        for (int j = 0; j < (int)ch.children.size(); j++)
+            if (ch.children[j].label == TR("Zapisane loty", "Saved flights")) {
+                menu.openAt(root, {i, j, flightListSel});
+                return;
+            }
+    }
 }
 
 // After the tank question: analyse the flight, store the record (logs/flights.csv), learn.
@@ -1708,7 +1787,11 @@ static void shutdownDevice() {
     saveLastPos();
     if (sys.sdOk) diag::noteShutdown(PATH_LOGS);
     // the map tiles are read now, while the card is still mounted
+#ifdef PARANAV_PHONE
+    ui::drawPowerOff(c, TR("ZAMYKAM", "CLOSING"), TR("lot i ustawienia zapisane", "flight and settings saved"),
+#else
     ui::drawPowerOff(c, TR("WYŁĄCZONY", "POWERED OFF"), TR("Włączanie: przycisk PWR lub podłączenie USB", "Power on: PWR button or USB"),
+#endif
                      sys.sdOk && !diag::boot().safeMode ? &topo : nullptr, lastLat, lastLon);
     topo.close();
     SD.end();
@@ -1816,6 +1899,13 @@ void setup() {
     crumb("start: GPS");
     bool gpsOk = gps.begin();
     sys.gpsModule = gps.moduleName();
+#ifdef PARANAV_PHONE
+    sys.phone = true;
+    sys.dataDir = phoneDataDir();
+    sys.version = PARANAV_PHONE_VERSION;
+#else
+    sys.version = PARANAV_VERSION;
+#endif
     boot.back() = std::string(gpsOk ? "[OK] GPS: " : "[!!] GPS: ") + gps.moduleName();
     bootScreen(boot);
 

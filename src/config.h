@@ -47,7 +47,9 @@
 // Paths on the SD card (mounted at /sd)
 #ifdef PARANAV_PHONE
 // ParaNav Phone (android/phone): the app's folder on the phone storage instead of the SD card
-#define SD_MOUNT "/storage/emulated/0/Android/data/pl.paranav.phone/files"
+// ParaNav Phone: the program works in its data folder (chdir in Core.start: "ParaNav" in the phone's
+// storage, or the app's own folder without the "all files" permission), so all paths are relative
+#define SD_MOUNT "."
 #else
 #define SD_MOUNT "/sd"
 #endif

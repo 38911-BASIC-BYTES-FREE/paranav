@@ -80,5 +80,51 @@ final class Keys {
 
     static void reset(Context c) {
         prefs(c).edit().clear().apply();
+        c.getSharedPreferences("keys_rot", Context.MODE_PRIVATE).edit().clear().apply();
+    }
+
+    // ---- by position: the phone turned by 180 degrees swaps the sides, so the functions follow the place
+    // (DALEJ top right, WYBIERZ bottom right, WSTECZ top left, CEL bottom left): DALEJ <-> CEL, WYBIERZ <-> WSTECZ.
+    static int flip(int function) {
+        switch (function) {
+            case NEXT: return TARGET;
+            case TARGET: return NEXT;
+            case SELECT: return BACK;
+            case BACK: return SELECT;
+            default: return NONE;
+        }
+    }
+
+    /** Screen rotation the assignment is made for (Surface.ROTATION_90 unless swapped). */
+    static int baseRotation(Context c) {
+        return c.getSharedPreferences("keys_rot", Context.MODE_PRIVATE).getInt("base", android.view.Surface.ROTATION_90);
+    }
+
+    static void swapSides(Context c) {
+        int b = baseRotation(c);
+        int other = b == android.view.Surface.ROTATION_90 ? android.view.Surface.ROTATION_270
+                : b == android.view.Surface.ROTATION_270 ? android.view.Surface.ROTATION_90 : (b + 2) % 4;
+        c.getSharedPreferences("keys_rot", Context.MODE_PRIVATE).edit().putInt("base", other).apply();
+    }
+
+    /** The phone is turned by 180 degrees against the orientation of the assignment. */
+    static boolean flipped(Context c, int rotation) {
+        return (rotation - baseRotation(c) + 4) % 4 == 2;
+    }
+
+    /** Function of a key in the current screen rotation. */
+    static int functionAt(Context c, int keyCode, int rotation) {
+        int f = function(c, keyCode);
+        return flipped(c, rotation) ? flip(f) : f;
+    }
+
+    /** Key doing a function in the current screen rotation, -1 if none. */
+    static int keyAt(Context c, int function, int rotation) {
+        return keyOf(c, flipped(c, rotation) ? flip(function) : function);
+    }
+
+    /** Learn: this key does this function in the current rotation. */
+    static void assignAt(Context c, int keyCode, int function, int rotation) {
+        assign(c, keyCode, flipped(c, rotation) ? flip(function) : function);
     }
 }
